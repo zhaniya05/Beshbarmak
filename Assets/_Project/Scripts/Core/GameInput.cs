@@ -1,0 +1,89 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace Beshbarmak.Core
+{
+    public static class GameInput
+    {
+        public static Vector2 Move
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var k = Keyboard.current;
+                if (k == null) return Vector2.zero;
+                float x = (k.dKey.isPressed || k.rightArrowKey.isPressed ? 1f : 0f)
+                        - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1f : 0f);
+                float y = (k.wKey.isPressed || k.upArrowKey.isPressed ? 1f : 0f)
+                        - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1f : 0f);
+                return Vector2.ClampMagnitude(new Vector2(x, y), 1f);
+#else
+                return Vector2.ClampMagnitude(
+                    new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")), 1f);
+#endif
+            }
+        }
+        public static Vector2 Look
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var m = Mouse.current;
+                return m == null ? Vector2.zero : m.delta.ReadValue() * 0.1f;
+#else
+                return new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y"));
+#endif
+            }
+        }
+
+        public static bool SprintHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed;
+#else
+                return Input.GetKey(KeyCode.LeftShift);
+#endif
+            }
+        }
+
+        public static bool InteractPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame;
+#else
+                return Input.GetKeyDown(KeyCode.E);
+#endif
+            }
+        }
+
+        public static bool PausePressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+#else
+                return Input.GetKeyDown(KeyCode.Escape);
+#endif
+            }
+        }
+
+        public static bool ClickPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+#else
+                return Input.GetMouseButtonDown(0);
+#endif
+            }
+        }
+    }
+}
