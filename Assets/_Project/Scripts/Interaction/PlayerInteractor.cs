@@ -1,56 +1,192 @@
+using Beshbarmak.Cooking;
 using Beshbarmak.Core;
 using Beshbarmak.UI;
 using UnityEngine;
 
 namespace Beshbarmak.Interaction
 {
+    /// Луч из камеры: E — взять / положить / налить / включить, ЛКМ — действие инструментом (держать), F — резать/достать, R — повернуть.
     public class PlayerInteractor : MonoBehaviour
     {
+        public static PlayerInteractor Instance { get; private set; }
+
         [SerializeField] private Camera playerCamera;
         [SerializeField] private float interactDistance = 2.5f;
         [SerializeField] private LayerMask interactMask = ~0;
         [SerializeField] private InteractionUI ui;
+        [SerializeField] private Transform holdPoint;
         [SerializeField] private bool drawDebugRay = true;
 
         private IInteractable _current;
+        private string _lastPrompt;
 
         public InteractionUI UI => ui;
         public IInteractable Current => _current;
+        public Camera PlayerCamera => playerCamera;
+
+        /// Предмет в руках.
+        public Item Held { get; private set; }
+
+        // Данные для HUD
+        public string TargetInfo { get; private set; }
+        public string UseHint { get; private set; }
+        public string AltHint { get; private set; }
 
         private void Awake()
         {
+            Instance = this;
             if (playerCamera == null) playerCamera = GetComponentInChildren<Camera>();
             if (ui == null)
             {
 #if UNITY_2023_1_OR_NEWER
-                ui = FindFirstObjectByType<InteractionUI>();
+                ui = FindAnyObjectByType<InteractionUI>();
 #else
                 ui = FindObjectOfType<InteractionUI>();
 #endif
+            }
+            if (holdPoint == null && playerCamera != null)
+            {
+                var g = new GameObject("HoldPoint");
+                g.transform.SetParent(playerCamera.transform, false);
+                holdPoint = g.transform;
             }
         }
 
         private void Update()
         {
-            IInteractable found = CastRay();
+            float dt = Time.deltaTime;
+            bool blocked = Beshbarmak.UI.MenuUI.IsOpen || (GameDirector.Instance != null && GameDirector.Instance.InputBlocked);
+            bool active = !blocked;
 
-            if (!ReferenceEquals(found, _current))
+            RaycastHit hit = default;
+            bool has = active && CastRay(out hit);
+
+            IInteractable inter = null;
+            IItemReceiver recv = null;
+            IUseTarget use = null;
+            PlacementSurface surf = null;
+            Item hitItem = null;
+
+            if (has)
             {
-                _current = found;
-                if (ui != null) ui.SetFocus(_current != null ? _current.Prompt : null);
+                var c = hit.collider;
+                inter = c.GetComponentInParent<IInteractable>();
+                recv = c.GetComponentInParent<IItemReceiver>();
+                use = c.GetComponentInParent<IUseTarget>();
+                surf = c.GetComponentInParent<PlacementSurface>();
+                hitItem = c.GetComponentInParent<Item>();
             }
 
-            if (_current != null && _current.CanInteract && GameInput.InteractPressed)
+            // ---------- подсказки ----------
+            string eHint = null;
+            if (Held == null)
             {
-                _current.Interact(this);
-                // подсказка могла измениться после взаимодействия
-                if (ui != null) ui.SetFocus(_current.Prompt);
+                if (inter != null && inter.CanInteract) eHint = inter.Prompt;
             }
+            else
+            {
+                if (recv != null) eHint = recv.ReceivePrompt(Held);
+                if (eHint == null && inter != null && !(inter is Item) && inter.CanInteract) eHint = inter.Prompt;
+                if (eHint == null && surf != null && Held.placeable && CanPlaceHere(hitItem, surf))
+                    eHint = "Поставить: " + Held.displayName;
+            }
+
+            string useHint = null, altHint = null;
+            if (use != null)
+            {
+                useHint = use.UseHint(Held);
+                altHint = use.AltHint(Held);
+            }
+            if (useHint == null && Held != null) useHint = Held.HeldUseHint;
+
+            UseHint = useHint;
+            AltHint = altHint;
+            TargetInfo = hitItem != null && !hitItem.IsHeld ? hitItem.Info : null;
+
+            _current = inter;
+            if (eHint != _lastPrompt)
+            {
+                _lastPrompt = eHint;
+                if (ui != null) ui.SetFocus(eHint);
+            }
+
+            if (!active) return;
+
+            // ---------- действия ----------
+            if (GameInput.InteractPressed && has)
+                HandleInteract(hit, inter, recv, surf, hitItem);
+
+            if (GameInput.UseHeld)
+            {
+                if (has && use != null && useHint != null && use.UseHint(Held) != null)
+                    use.Use(Held, hit, dt, GameInput.UsePressed, this);
+                else if (Held != null)
+                    Held.OnHeldUse(this, GameInput.UsePressed, dt);
+            }
+
+            if (GameInput.AltPressed && has && use != null && altHint != null)
+                use.Alt(Held, hit, this);
+
+            if (GameInput.RotatePressed && has && hitItem != null && !hitItem.IsHeld && !hitItem.IsContained)
+                hitItem.Rotate();
         }
 
-        private IInteractable CastRay()
+        private static bool CanPlaceHere(Item hitItem, PlacementSurface surf)
         {
-            if (playerCamera == null) return null;
+            return hitItem == null || hitItem.gameObject == surf.gameObject;
+        }
+
+        private void HandleInteract(RaycastHit hit, IInteractable inter, IItemReceiver recv, PlacementSurface surf, Item hitItem)
+        {
+            if (Held == null)
+            {
+                if (inter != null && inter.CanInteract) inter.Interact(this);
+                return;
+            }
+
+            if (recv != null && recv.ReceivePrompt(Held) != null)
+            {
+                recv.Receive(Held, this);
+                return;
+            }
+
+            if (inter != null && !(inter is Item) && inter.CanInteract)
+            {
+                inter.Interact(this);
+                return;
+            }
+
+            if (surf != null && Held.placeable && CanPlaceHere(hitItem, surf))
+            {
+                var h = Held;
+                if (surf.TryPlace(h, hit, out string fail)) Held = null;
+                else ShowMessage(fail);
+                return;
+            }
+
+            ShowMessage("Сюда нельзя ничего поставить.", 1.5f);
+        }
+
+        // ---------- руки ----------
+
+        public bool TryPick(Item item)
+        {
+            if (Held != null)
+            {
+                ShowMessage("Руки заняты.", 1.5f);
+                return false;
+            }
+            Held = item;
+            item.OnPicked(holdPoint);
+            return true;
+        }
+
+        public void ClearHeld() => Held = null;
+
+        private bool CastRay(out RaycastHit hit)
+        {
+            hit = default;
+            if (playerCamera == null) return false;
 
             Transform camT = playerCamera.transform;
             var ray = new Ray(camT.position, camT.forward);
@@ -58,18 +194,25 @@ namespace Beshbarmak.Interaction
             if (drawDebugRay)
                 Debug.DrawRay(ray.origin, ray.direction * interactDistance, Color.yellow);
 
-            if (Physics.Raycast(ray, out RaycastHit hit, interactDistance, interactMask,
-                    QueryTriggerInteraction.Ignore))
+            bool hitRay = Physics.Raycast(ray, out hit, interactDistance, interactMask, QueryTriggerInteraction.Ignore);
+            if (hitRay && IsUseful(hit.collider)) return true;
+
+            if (Physics.SphereCast(ray, 0.08f, out var fat, interactDistance, interactMask, QueryTriggerInteraction.Ignore)
+                && IsUseful(fat.collider))
             {
-                var interactable = hit.collider.GetComponentInParent<IInteractable>();
-                // проверка на уничтоженный объект
-                if (interactable is Object obj && obj == null) return null;
-                if (interactable != null && interactable.CanInteract) return interactable;
+                hit = fat;
+                return true;
             }
-            return null;
+            return hitRay;
         }
 
-        /// <summary>Удобный вызов сообщения из любого интерактивного объекта.</summary>
+        private static bool IsUseful(Collider c)
+        {
+            return c.GetComponentInParent<IInteractable>() != null
+                || c.GetComponentInParent<IItemReceiver>() != null
+                || c.GetComponentInParent<IUseTarget>() != null;
+        }
+
         public void ShowMessage(string text, float duration = 3f)
         {
             if (ui != null) ui.ShowMessage(text, duration);

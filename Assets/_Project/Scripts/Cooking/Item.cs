@@ -1,0 +1,145 @@
+using Beshbarmak.Interaction;
+using UnityEngine;
+
+namespace Beshbarmak.Cooking
+{
+    /// Любой предмет, который можно взять в руки и поставить.
+    public class Item : InteractableBase
+    {
+        [Header("Item")]
+        public ItemKind kind;
+        public string displayName = "Предмет";
+        public Vector3 holdPos = new Vector3(0.24f, -0.28f, 0.6f);
+        public Vector3 holdEuler;
+        [Tooltip("Насколько точка опоры предмета выше его низа (для предметов с центром-пивотом)")]
+        public float restLift;
+        public bool placeable = true;
+        [Tooltip("Для дозаторов: г/с (соль, перец) или стаканов/с (мука)")]
+        public float pourRate;
+        [Tooltip("Для коробки яиц: сколько осталось (-1 = бесконечно)")]
+        public int charges = -1;
+
+        public bool IsHeld { get; private set; }
+        public bool IsContained { get; set; }
+        public PlacementSurface Surface { get; private set; }
+        public Transform Snap { get; private set; }
+        public Quaternion RestRotation { get; private set; } = Quaternion.identity;
+        public Vector3 BaseScale { get; private set; } = Vector3.one;
+
+        Collider[] _cols;
+
+        public override string Prompt => "Взять: " + displayName;
+        public override bool CanInteract => base.CanInteract && !IsHeld && !IsContained;
+
+        /// Строка состояния для HUD, когда смотрим на предмет / держим его.
+        public virtual string Info => null;
+        /// Подсказка по ЛКМ, когда предмет в руках и целиться не во что (например, попробовать с половника).
+        public virtual string HeldUseHint => null;
+        public virtual bool OnHeldUse(PlayerInteractor who, bool pressed, float dt) => false;
+
+        protected virtual void OnPickedUp() { }
+        protected virtual void OnPlacedDown() { }
+
+        protected virtual void Awake()
+        {
+            _cols = GetComponentsInChildren<Collider>(true);
+            BaseScale = transform.localScale;
+            RestRotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        }
+
+        protected virtual void Start()
+        {
+            if (!IsHeld && !IsContained && Surface == null) AutoSnap();
+        }
+
+        void AutoSnap()
+        {
+            SetCollidersEnabled(false);
+            var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.5f, Vector3.down, 3f, ~0,
+                QueryTriggerInteraction.Ignore);
+            SetCollidersEnabled(true);
+            System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+            foreach (var h in hits)
+            {
+                var s = h.collider.GetComponentInParent<PlacementSurface>();
+                if (s == null) continue;
+                var other = h.collider.GetComponentInParent<Item>();
+                if (other != null && other != this && other.gameObject != s.gameObject) continue;
+                s.Adopt(this, h.point);
+                return;
+            }
+        }
+
+        public override void Interact(PlayerInteractor who) => who.TryPick(this);
+
+        /// Налезет ли предмет на другие предметы/стены, если поставить его сюда.
+        public bool WouldOverlapAt(Vector3 pos, Quaternion rot)
+        {
+            var bc = GetComponent<BoxCollider>();
+            if (bc == null) return false;
+            Vector3 sc = transform.lossyScale;
+            Vector3 half = Vector3.Scale(bc.size, sc) * 0.5f;
+            Vector3 center = pos + rot * Vector3.Scale(bc.center, sc) + Vector3.up * 0.007f;
+            half = new Vector3(Mathf.Max(0.005f, half.x - 0.006f), Mathf.Max(0.003f, half.y - 0.006f), Mathf.Max(0.005f, half.z - 0.006f));
+            foreach (var c in Physics.OverlapBox(center, half, rot, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c.transform.IsChildOf(transform)) continue;
+                if (c.GetComponentInParent<CharacterController>() != null) continue;
+                return true;
+            }
+            return false;
+        }
+
+        public void SetCollidersEnabled(bool on)
+        {
+            if (_cols == null) return;
+            foreach (var c in _cols) if (c != null) c.enabled = on;
+        }
+
+        public void OnPicked(Transform hand)
+        {
+            ReleaseSurface();
+            IsHeld = true;
+            IsContained = false;
+            SetCollidersEnabled(false);
+            transform.SetParent(hand, false);
+            transform.localPosition = holdPos;
+            transform.localRotation = Quaternion.Euler(holdEuler);
+            transform.localScale = BaseScale;
+            OnPickedUp();
+        }
+
+        public void ReleaseSurface()
+        {
+            if (Surface != null) Surface.Release(this);
+            Surface = null;
+            Snap = null;
+        }
+
+        public void PlaceOn(PlacementSurface s, Transform snap, Vector3 point, Quaternion rot, Transform parent)
+        {
+            ReleaseSurface();
+            IsHeld = false;
+            IsContained = false;
+            Surface = s;
+            Snap = snap;
+            if (s != null) s.Occupy(snap, this);
+            transform.SetParent(parent, true);
+            transform.position = point + Vector3.up * restLift;
+            transform.rotation = rot;
+            transform.localScale = BaseScale;
+            SetCollidersEnabled(true);
+            OnPlacedDown();
+        }
+
+        /// Предмет уже стоит на поверхности в сцене — просто запоминаем её.
+        public void Adopt(PlacementSurface s, Transform parent)
+        {
+            Surface = s;
+            transform.SetParent(parent, true);
+            OnPlacedDown();
+        }
+
+        public virtual void Rotate() => transform.Rotate(0f, 90f, 0f, Space.World);
+    }
+}

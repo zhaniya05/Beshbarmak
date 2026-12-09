@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Beshbarmak.Interaction
 {
-    /// Base class for food
+    /// Base class 
     public abstract class InteractableBase : MonoBehaviour, IInteractable
     {
         [SerializeField] protected string prompt = "Взаимодействовать";

@@ -47,6 +47,7 @@ namespace Beshbarmak.Player
 
         private void Update()
         {
+            if (Beshbarmak.UI.MenuUI.IsOpen) return;
             HandleCursor();
 
             if (!InputLocked && _cursorLocked)
@@ -63,7 +64,8 @@ namespace Beshbarmak.Player
 
         private void HandleLook()
         {
-            Vector2 delta = GameInput.Look * mouseSensitivity;
+            Vector2 delta = GameInput.Look * mouseSensitivity * GameSettings.Sensitivity;
+            if (GameSettings.InvertY) delta.y = -delta.y;
             transform.Rotate(0f, delta.x, 0f);
 
             _pitch = Mathf.Clamp(_pitch - delta.y, -maxPitch, maxPitch);
@@ -79,7 +81,7 @@ namespace Beshbarmak.Player
             Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
 
             if (_controller.isGrounded && _verticalVelocity < 0f)
-                _verticalVelocity = -2f; // прижимаем к полу
+                _verticalVelocity = -2f;
             _verticalVelocity += gravity * Time.deltaTime;
             move.y = _verticalVelocity;
 

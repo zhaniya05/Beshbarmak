@@ -13,6 +13,8 @@ namespace Beshbarmak.Interaction
 
         private void Reset() => prompt = "Лечь спать";
 
+        public event System.Action Slept;
+
         public void SetCanSleep(bool value) => canSleep = value;
 
         public override void Interact(PlayerInteractor interactor)
@@ -25,6 +27,7 @@ namespace Beshbarmak.Interaction
 
             interactor.ShowMessage(sleepMessage);
             onSleep?.Invoke();
+            Slept?.Invoke();
         }
     }
 }
