@@ -16,6 +16,10 @@ namespace Beshbarmak.Cooking
         float _age;
         bool _landed;
         Vector3 _scale;
+        float _life = Life;
+        float _landX;
+        float _lift;
+        bool _flatTilt = true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => _alive = 0;
@@ -41,6 +45,21 @@ namespace Beshbarmak.Cooking
             _alive++;
         }
 
+        /// Уронить готовый кусок (кончик лука, полоску шелухи): летит, ложится на доску поворотом landX по X, исчезает.
+        public static void Drop(GameObject g, Vector3 velocity, float floorY, float landX, float lift, float life)
+        {
+            var f = g.AddComponent<PeelFlake>();
+            f._scale = g.transform.localScale;
+            f._vel = velocity + Random.insideUnitSphere * 0.08f;
+            f._spin = Random.insideUnitSphere * 240f;
+            f._floor = floorY + 0.0015f;
+            f._landX = landX;
+            f._lift = lift;
+            f._life = life;
+            f._flatTilt = false;
+            _alive++;
+        }
+
         void Update()
         {
             float dt = Time.deltaTime;
@@ -55,14 +74,14 @@ namespace Beshbarmak.Cooking
                 {
                     _landed = true;
                     var p = transform.position;
-                    transform.position = new Vector3(p.x, _floor, p.z);
-                    transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), Random.Range(-8f, 8f));
+                    transform.position = new Vector3(p.x, _floor + _lift, p.z);
+                    transform.rotation = Quaternion.Euler(_landX, Random.Range(0f, 360f), _flatTilt ? Random.Range(-8f, 8f) : 0f);
                 }
             }
 
-            if (_age > Life)
+            if (_age > _life)
             {
-                float k = 1f - (_age - Life) / FadeTime;
+                float k = 1f - (_age - _life) / FadeTime;
                 if (k <= 0f) { Destroy(gameObject); return; }
                 transform.localScale = _scale * k;
             }

@@ -215,7 +215,7 @@ namespace Beshbarmak.Cooking
             {
                 case ItemKind.Meat: return 0.04f;
                 case ItemKind.Potato: return 0.05f;
-                case ItemKind.Onion: return 0.05f;
+                case ItemKind.Onion: return -OnionPeel.Prof(-90f).y + 0.00075f;   // низ корешка
                 default: return 0f;
             }
         }
@@ -332,8 +332,15 @@ namespace Beshbarmak.Cooking
                     c = Vector3.zero; s = new Vector3(0.13f, 0.10f, 0.10f); break;
                 }
                 case ItemKind.Onion:
-                    P(t, PrimitiveType.Sphere, "Body", Vector3.zero, new Vector3(0.105f, 0.10f, 0.10f), "OnionFlesh", new Color(0.95f, 0.93f, 0.85f));
-                    c = Vector3.zero; s = new Vector3(0.105f, 0.10f, 0.10f); break;
+                {
+                    // части луковицы (кончики, шелуха полосками) строит OnionPeel в игре; в редакторе — цельная луковица
+                    var op = go.GetComponent<OnionPeel>();
+                    if (op == null) op = go.AddComponent<OnionPeel>();
+                    var body = P(t, PrimitiveType.Sphere, "Body", Vector3.zero, Vector3.one, "OnionSkin", op.skinColor);
+                    body.GetComponent<MeshFilter>().sharedMesh = OnionPeel.BuildPreview();
+                    float bottom = OnionPeel.Prof(-90f).y, top = OnionPeel.Prof(90f).y + 0.0095f;
+                    c = new Vector3(0, (bottom + top) * 0.5f, 0); s = new Vector3(2f * OnionPeel.R, top - bottom, 2f * OnionPeel.R); break;
+                }
                 case ItemKind.Dough:
                     P(t, PrimitiveType.Sphere, "Ball", new Vector3(0, 0.045f, 0), new Vector3(0.11f, 0.09f, 0.11f), "Dough", new Color(0.93f, 0.85f, 0.68f));
                     var sheet = P(t, PrimitiveType.Cube, "Sheet", new Vector3(0, 0.025f, 0), new Vector3(0.1f, 0.05f, 0.08f), "Dough", new Color(0.93f, 0.85f, 0.68f));
