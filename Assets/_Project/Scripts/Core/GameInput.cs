@@ -7,11 +7,11 @@ namespace Beshbarmak.Core
 {
     /// Весь ввод игры — только через новый Input System (InputAction'ы создаются в коде, без старого UnityEngine.Input).
     /// Управление: WASD/стрелки — ходьба, мышь — взгляд, Shift — бег, E — взаимодействие,
-    /// ЛКМ — действие инструментом, F — резать / достать тесто, R — повернуть предмет, Tab — рецепт,
+    /// ЛКМ — действие инструментом, F — резать / достать тесто, R — повернуть предмет, G — бросить, Tab — рецепт,
     /// Esc — освободить курсор, Enter — перезапуск после проигрыша.
     public static class GameInput
     {
-        static InputAction _move, _look, _sprint, _interact, _use, _alt, _rotate, _panel, _restart, _pause;
+        static InputAction _move, _look, _sprint, _interact, _use, _alt, _rotate, _throw, _panel, _restart, _pause;
         static bool _ready;
         static readonly List<BindingEntry> Entries = new List<BindingEntry>();
 
@@ -31,9 +31,9 @@ namespace Beshbarmak.Core
         static void ResetStatics()
         {
             // нужен, если в настройках отключён Domain Reload при входе в Play Mode
-            foreach (var a in new[] { _move, _look, _sprint, _interact, _use, _alt, _rotate, _panel, _restart, _pause })
+            foreach (var a in new[] { _move, _look, _sprint, _interact, _use, _alt, _rotate, _throw, _panel, _restart, _pause })
                 a?.Dispose();
-            _move = _look = _sprint = _interact = _use = _alt = _rotate = _panel = _restart = _pause = null;
+            _move = _look = _sprint = _interact = _use = _alt = _rotate = _throw = _panel = _restart = _pause = null;
             _ready = false;
             Entries.Clear();
             Rebinding = false;
@@ -69,6 +69,7 @@ namespace Beshbarmak.Core
             _use = Button("Use", "<Mouse>/leftButton");
             _alt = Button("Alt", "<Keyboard>/f");
             _rotate = Button("Rotate", "<Keyboard>/r");
+            _throw = Button("Throw", "<Keyboard>/g");
             _panel = Button("Panel", "<Keyboard>/tab");
             _restart = Button("Restart", "<Keyboard>/enter", "<Keyboard>/numpadEnter");
             _pause = Button("Pause", "<Keyboard>/escape");
@@ -82,6 +83,7 @@ namespace Beshbarmak.Core
             Entries.Add(new BindingEntry { Label = "Действие (чистить, месить, сыпать)", Action = _use, Index = 0 });
             Entries.Add(new BindingEntry { Label = "Резать / достать тесто", Action = _alt, Index = 0 });
             Entries.Add(new BindingEntry { Label = "Повернуть предмет", Action = _rotate, Index = 0 });
+            Entries.Add(new BindingEntry { Label = "Бросить предмет", Action = _throw, Index = 0 });
             Entries.Add(new BindingEntry { Label = "Рецепт", Action = _panel, Index = 0 });
 
             LoadBindings();
@@ -105,6 +107,12 @@ namespace Beshbarmak.Core
         public static bool ClickPressed => UsePressed;
         public static bool AltPressed { get { Init(); return _alt.WasPressedThisFrame(); } }
         public static bool RotatePressed { get { Init(); return _rotate.WasPressedThisFrame(); } }
+        public static bool ThrowPressed { get { Init(); return _throw.WasPressedThisFrame(); } }
+        /// Текущая клавиша броска (с учётом переназначения) — для подсказок.
+        public static string ThrowKey
+        {
+            get { Init(); return _throw.GetBindingDisplayString(0, InputBinding.DisplayStringOptions.DontIncludeInteractions); }
+        }
         public static bool PanelPressed { get { Init(); return _panel.WasPressedThisFrame(); } }
         public static bool RestartPressed { get { Init(); return _restart.WasPressedThisFrame(); } }
 
@@ -150,7 +158,7 @@ namespace Beshbarmak.Core
         public static void ResetBindings()
         {
             Init();
-            foreach (var a in new[] { _move, _sprint, _interact, _use, _alt, _rotate, _panel })
+            foreach (var a in new[] { _move, _sprint, _interact, _use, _alt, _rotate, _throw, _panel })
                 a.RemoveAllBindingOverrides();
             SaveBindings();
         }
@@ -158,7 +166,7 @@ namespace Beshbarmak.Core
         static IEnumerable<InputAction> Rebindables()
         {
             yield return _move; yield return _sprint; yield return _interact; yield return _use;
-            yield return _alt; yield return _rotate; yield return _panel;
+            yield return _alt; yield return _rotate; yield return _throw; yield return _panel;
         }
 
         static void SaveBindings()

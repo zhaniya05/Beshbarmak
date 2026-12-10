@@ -98,6 +98,8 @@ namespace Beshbarmak.Cooking
 
         public void OnPicked(Transform hand)
         {
+            var thrown = GetComponent<ThrownItem>();
+            if (thrown != null) thrown.Cancel();
             ReleaseSurface();
             IsHeld = true;
             IsContained = false;
@@ -141,5 +143,43 @@ namespace Beshbarmak.Cooking
         }
 
         public virtual void Rotate() => transform.Rotate(0f, 90f, 0f, Space.World);
+
+        // ------------------------------------------------------------------ бросок
+
+        /// Бросить из рук. false — у предмета нет коллайдера, он бы провалился сквозь пол.
+        public bool Throw(Vector3 velocity, Collider ignore)
+        {
+            if (_cols == null || _cols.Length == 0) return false;
+            IsHeld = false;
+            IsContained = false;
+            transform.SetParent(null, true);
+            transform.localScale = BaseScale;
+            SetCollidersEnabled(true);
+            ThrownItem.Launch(this, velocity, ignore);
+            return true;
+        }
+
+        /// Брошенный предмет успокоился: если под ним стол — встать на него ровно, иначе лежать как упал.
+        public void Land()
+        {
+            SetCollidersEnabled(false);
+            var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.3f, Vector3.down, 1f, ~0,
+                QueryTriggerInteraction.Ignore);
+            SetCollidersEnabled(true);
+            System.Array.Sort(hits, (x, y) => x.distance.CompareTo(y.distance));
+            foreach (var h in hits)
+            {
+                if (h.collider.GetComponentInParent<CharacterController>() != null) continue;
+                var s = h.collider.GetComponentInParent<PlacementSurface>();
+                var other = h.collider.GetComponentInParent<Item>();
+                if (other != null && (s == null || other.gameObject != s.gameObject)) continue;
+                if (s == null) return;   // пол или мебель без места — лежит как лежит
+                RestRotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+                SetCollidersEnabled(false);   // не мешать себе же при проверке «тесно»
+                s.TryPlaceAt(this, h.point, h.normal, out _);   // не вышло (тесно) — остаётся лежать как упал
+                SetCollidersEnabled(true);
+                return;
+            }
+        }
     }
 }

@@ -166,7 +166,7 @@ namespace Beshbarmak.UI
         {
             float pw = 1000f, x = (W - pw) * 0.5f;
             var view = new Rect(x, 170, pw, H - 330);
-            var content = new Rect(0, 0, pw - 30, 1000);
+            var content = new Rect(0, 0, pw - 30, 480 + GameInput.Rebindable.Count * 60);
             _scroll = GUI.BeginScrollView(view, _scroll, content);
 
             float y = 0;
