@@ -44,33 +44,95 @@ namespace Beshbarmak.Cooking
             return _occ.TryGetValue(snap, out var o) && o != null && o != except && o.Snap == snap;
         }
 
+        /// Ближайшее свободное место-слот в радиусе (занятые пропускаем).
+        Transform NearestFree(Vector3 p, Item item, out bool anyInRange)
+        {
+            Transform best = null;
+            float bestD = float.MaxValue;
+            anyInRange = false;
+            foreach (var s in snaps)
+            {
+                if (s == null) continue;
+                float d = Vector3.Distance(new Vector3(p.x, 0, p.z), new Vector3(s.position.x, 0, s.position.z));
+                if (d > snapRadius) continue;
+                anyInRange = true;
+                if (Busy(s, item) || d >= bestD) continue;
+                bestD = d;
+                best = s;
+            }
+            return best;
+        }
+
         static Quaternion SnapRot(Transform s) => Quaternion.Euler(0f, s.eulerAngles.y, 0f);
 
-        public bool TryPlace(Item item, RaycastHit hit, out string fail)
+        /// Точка на верхней грани именно этой поверхности под (x, z)? Не даёт «съехать» на пол или соседний стол.
+        bool TopAt(Vector3 p, float expectY, out Vector3 top)
+        {
+            top = default;
+            var hits = Physics.RaycastAll(new Vector3(p.x, expectY + 0.3f, p.z), Vector3.down, 0.6f, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            bool found = false;
+            foreach (var h in hits)
+            {
+                if (h.collider.GetComponentInParent<PlacementSurface>() != this) continue;
+                var other = h.collider.GetComponentInParent<Item>();
+                if (other != null && other.gameObject != gameObject) continue;
+                if (h.normal.y < 0.7f || h.distance >= best) continue;
+                best = h.distance;
+                top = h.point;
+                found = true;
+            }
+            return found && Mathf.Abs(top.y - expectY) < 0.03f;
+        }
+
+        public bool TryPlace(Item item, RaycastHit hit, out string fail) => TryPlaceAt(item, hit.point, hit.normal, out fail);
+
+        /// Ставит предмет в точку; если там тесно — ищет ближайшее свободное место рядом на этой же поверхности.
+        public bool TryPlaceAt(Item item, Vector3 point, Vector3 normal, out string fail)
         {
             fail = null;
             if (!Accepts(item)) { fail = "Сюда это не поставить"; return false; }
 
             if (snaps.Count > 0)
             {
-                var s = Nearest(hit.point, out float d);
-                if (s != null && d <= snapRadius)
+                var s = NearestFree(point, item, out bool inRange);
+                if (s != null)
                 {
-                    if (Busy(s, item)) { fail = "Это место уже занято"; return false; }
                     item.PlaceOn(this, s, s.position, SnapRot(s), s);
                     return true;
                 }
+                if (inRange && snapOnly) { fail = "Все места заняты"; return false; }
                 if (snapOnly) { fail = "Ставить нужно на специальное место"; return false; }
             }
 
-            if (hit.normal.y < 0.7f) { fail = "Нужна ровная поверхность"; return false; }
-            if (item.WouldOverlapAt(hit.point + Vector3.up * item.restLift, item.RestRotation))
+            if (normal.y < 0.7f) { fail = "Нужна ровная поверхность"; return false; }
+            var rot = item.RestRotation;
+            if (FindFreeSpot(item, point, rot, out var spot))
             {
-                fail = "Здесь тесно — предметы наложатся. Поставь чуть в сторону.";
-                return false;
+                item.PlaceOn(this, null, spot, rot, ItemParent);
+                return true;
             }
-            item.PlaceOn(this, null, hit.point, item.RestRotation, ItemParent);
-            return true;
+            fail = "Здесь тесно — некуда поставить.";
+            return false;
+        }
+
+        bool FindFreeSpot(Item item, Vector3 point, Quaternion rot, out Vector3 spot)
+        {
+            spot = point;
+            if (!item.WouldOverlapAt(point + Vector3.up * item.restLift, rot)) return true;
+
+            // кольца вокруг точки прицела: 12 направлений, шаг 2.5 см, до 20 см
+            for (float r = 0.025f; r <= 0.2f + 1e-4f; r += 0.025f)
+            for (int a = 0; a < 12; a++)
+            {
+                float ang = a * Mathf.PI / 6f + r * 7f;   // сдвиг фазы между кольцами
+                var p = point + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * r;
+                if (!TopAt(p, point.y, out var top)) continue;
+                if (item.WouldOverlapAt(top + Vector3.up * item.restLift, rot)) continue;
+                spot = top;
+                return true;
+            }
+            return false;
         }
 
         /// Начальная расстановка предметов из сцены.

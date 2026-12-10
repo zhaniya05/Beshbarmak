@@ -16,6 +16,8 @@ namespace Beshbarmak.Interaction
         [SerializeField] private InteractionUI ui;
         [SerializeField] private Transform holdPoint;
         [SerializeField] private bool drawDebugRay = true;
+        [Tooltip("Скорость броска (G), м/с")]
+        [SerializeField] private float throwSpeed = 4.5f;
 
         private IInteractable _current;
         private string _lastPrompt;
@@ -59,7 +61,8 @@ namespace Beshbarmak.Interaction
             bool active = !blocked;
 
             RaycastHit hit = default;
-            bool has = active && CastRay(out hit);
+            bool precise = false;
+            bool has = active && CastRay(out hit, out precise);
 
             IInteractable inter = null;
             IItemReceiver recv = null;
@@ -77,6 +80,17 @@ namespace Beshbarmak.Interaction
                 hitItem = c.GetComponentInParent<Item>();
             }
 
+            // Куда поставить предмет из рук: луч проходит сквозь другие предметы до стола под ними.
+            PlacementSurface placeSurf = null;
+            RaycastHit placeHit = default;
+            bool canPlace = active && Held != null && Held.placeable && FindPlacement(out placeSurf, out placeHit);
+            if (canPlace && !precise)
+            {
+                // «толстый» луч зацепил соседний предмет, а прицел — на столе: ставим, а не кладём в соседа
+                recv = null;
+                if (inter is Item) inter = null;
+            }
+
             // ---------- подсказки ----------
             string eHint = null;
             if (Held == null)
@@ -87,7 +101,7 @@ namespace Beshbarmak.Interaction
             {
                 if (recv != null) eHint = recv.ReceivePrompt(Held);
                 if (eHint == null && inter != null && !(inter is Item) && inter.CanInteract) eHint = inter.Prompt;
-                if (eHint == null && surf != null && Held.placeable && CanPlaceHere(hitItem, surf))
+                if (eHint == null && canPlace)
                     eHint = "Поставить: " + Held.displayName;
             }
 
@@ -113,8 +127,11 @@ namespace Beshbarmak.Interaction
             if (!active) return;
 
             // ---------- действия ----------
-            if (GameInput.InteractPressed && has)
-                HandleInteract(hit, inter, recv, surf, hitItem);
+            if (GameInput.InteractPressed && (has || canPlace))
+                HandleInteract(inter, recv, canPlace ? placeSurf : null, placeHit);
+
+            if (GameInput.ThrowPressed && Held != null)
+                ThrowHeld();
 
             if (GameInput.UseHeld)
             {
@@ -131,12 +148,48 @@ namespace Beshbarmak.Interaction
                 hitItem.Rotate();
         }
 
-        private static bool CanPlaceHere(Item hitItem, PlacementSurface surf)
+        /// Первый стол/доска вдоль луча прицела; другие предметы луч пропускает, стены и прочее — останавливают.
+        private bool FindPlacement(out PlacementSurface surf, out RaycastHit surfHit)
         {
-            return hitItem == null || hitItem.gameObject == surf.gameObject;
+            surf = null;
+            surfHit = default;
+            if (playerCamera == null) return false;
+            Transform camT = playerCamera.transform;
+            var hits = Physics.RaycastAll(camT.position, camT.forward, interactDistance, interactMask, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var h in hits)
+            {
+                var c = h.collider;
+                if (c.GetComponentInParent<CharacterController>() != null) continue;
+                var s = c.GetComponentInParent<PlacementSurface>();
+                var it = c.GetComponentInParent<Item>();
+                if (it != null && (s == null || it.gameObject != s.gameObject)) continue;   // соседний предмет — сквозь него
+                if (s == null) return false;                                                 // стена, мебель без места
+                if (!s.Accepts(Held)) return false;
+                if (!s.snapOnly && h.normal.y < 0.7f) return false;                          // бок стола
+                surf = s;
+                surfHit = h;
+                return true;
+            }
+            return false;
         }
 
-        private void HandleInteract(RaycastHit hit, IInteractable inter, IItemReceiver recv, PlacementSurface surf, Item hitItem)
+        private void ThrowHeld()
+        {
+            var item = Held;
+            Transform camT = playerCamera != null ? playerCamera.transform : transform;
+            var cc = GetComponentInParent<CharacterController>();
+            Vector3 v = camT.forward * throwSpeed + Vector3.up * 1.2f;
+            if (cc != null) v += cc.velocity;
+            if (!item.Throw(v, cc))
+            {
+                ShowMessage("Это нельзя бросить.", 1.5f);
+                return;
+            }
+            Held = null;
+        }
+
+        private void HandleInteract(IInteractable inter, IItemReceiver recv, PlacementSurface surf, RaycastHit surfHit)
         {
             if (Held == null)
             {
@@ -156,10 +209,10 @@ namespace Beshbarmak.Interaction
                 return;
             }
 
-            if (surf != null && Held.placeable && CanPlaceHere(hitItem, surf))
+            if (surf != null)
             {
                 var h = Held;
-                if (surf.TryPlace(h, hit, out string fail)) Held = null;
+                if (surf.TryPlace(h, surfHit, out string fail)) Held = null;
                 else ShowMessage(fail);
                 return;
             }
@@ -183,9 +236,11 @@ namespace Beshbarmak.Interaction
 
         public void ClearHeld() => Held = null;
 
-        private bool CastRay(out RaycastHit hit)
+        /// precise = попали точным лучом (а не «толстым» лучом-помощником).
+        private bool CastRay(out RaycastHit hit, out bool precise)
         {
             hit = default;
+            precise = false;
             if (playerCamera == null) return false;
 
             Transform camT = playerCamera.transform;
@@ -195,12 +250,14 @@ namespace Beshbarmak.Interaction
                 Debug.DrawRay(ray.origin, ray.direction * interactDistance, Color.yellow);
 
             bool hitRay = Physics.Raycast(ray, out hit, interactDistance, interactMask, QueryTriggerInteraction.Ignore);
+            precise = hitRay;
             if (hitRay && IsUseful(hit.collider)) return true;
 
             if (Physics.SphereCast(ray, 0.08f, out var fat, interactDistance, interactMask, QueryTriggerInteraction.Ignore)
                 && IsUseful(fat.collider))
             {
                 hit = fat;
+                precise = false;
                 return true;
             }
             return hitRay;

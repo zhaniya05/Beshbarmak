@@ -39,6 +39,11 @@ namespace Beshbarmak.Cooking
 
         Transform _body;
         Renderer _bodyR;
+        PotatoPeel _peel;       // если есть — чистка по текстуре (картошка), иначе зоны-заплатки
+        OnionPeel _onion;       // если есть — лук: срезать кончики ножом, шелуху снять руками
+        bool _cleanMsg;
+        int _pullStrip = -1;
+        float _pullY;
         PieceSet _pieces;
         Vector3[] _dirs;
         float[] _prog;
@@ -66,6 +71,8 @@ namespace Beshbarmak.Cooking
             {
                 if (!HasSkin) return 0f;
                 if (IsCut) return _skinFixed;
+                if (_peel != null) return _peel.SkinLeft;
+                if (_onion != null) return _onion.SkinLeft;
                 if (_prog == null) return 1f;
                 float sum = 0f;
                 foreach (float p in _prog) sum += Mathf.Clamp01(p);
@@ -88,7 +95,9 @@ namespace Beshbarmak.Cooking
             _body = transform.Find("Body");
             if (_body != null) _bodyR = _body.GetComponent<Renderer>();
             _baseRot = transform.rotation;
-            if (HasSkin) BuildPatches();
+            _peel = HasSkin ? GetComponent<PotatoPeel>() : null;
+            _onion = HasSkin ? GetComponent<OnionPeel>() : null;
+            if (HasSkin && _peel == null && _onion == null) BuildPatches();
             Refresh(true);
         }
 
@@ -176,6 +185,10 @@ namespace Beshbarmak.Cooking
             if (IsCut && HasSkin && SkinLeft > 0.05f) c = Color.Lerp(c, skinColor, Mathf.Clamp01(SkinLeft * 0.9f));
 
             if (IsCut) _pieces.Tint(c);
+            else if (_peel != null)
+                // текстура уже хранит цвета кожуры и мякоти — передаём только сдвиг цвета от варки
+                _peel.SetTint(new Color(c.r / Mathf.Max(0.01f, rawColor.r), c.g / Mathf.Max(0.01f, rawColor.g), c.b / Mathf.Max(0.01f, rawColor.b)));
+            else if (_onion != null) _onion.SetTint(c);
             else if (_bodyR != null) _bodyR.sharedMaterial = Mats.Runtime(c);
         }
 
@@ -183,7 +196,7 @@ namespace Beshbarmak.Cooking
 
         bool CanPeelWith(Item held)
         {
-            if (held == null || !HasSkin || IsCut || SkinLeft < 0.02f) return false;
+            if (held == null || !HasSkin || IsCut || SkinLeft < 0.02f || _onion != null) return false;
             return (type == IngredientType.Potato && held.kind == ItemKind.Peeler)
                 || (type == IngredientType.Onion && held.kind == ItemKind.KnifeVeg);
         }
@@ -197,7 +210,15 @@ namespace Beshbarmak.Cooking
 
         public string UseHint(Item held)
         {
+            if (_onion != null)
+            {
+                if (held != null || IsCut || SkinLeft < 0.02f) return null;
+                return _onion.EndsTrimmed
+                    ? "Снять шелуху (держи ЛКМ и тяни мышью вниз, R — повернуть)"
+                    : "Снять шелуху руками — но сначала срежь оба кончика ножом (F)";
+            }
             if (!CanPeelWith(held)) return null;
+            if (_peel != null) return "Чистить картофель (держи ЛКМ и веди мышью по картошке, R — повернуть)";
             return type == IngredientType.Potato
                 ? "Чистить картофель (держи ЛКМ на каждой стороне, R — повернуть)"
                 : "Чистить лук ножом (держи ЛКМ на каждой стороне, R — повернуть)";
@@ -206,15 +227,26 @@ namespace Beshbarmak.Cooking
         public string AltHint(Item held)
         {
             if (!CanCutWith(held)) return null;
+            if (_onion != null && !IsCut && !_onion.EndsTrimmed) return "Срезать кончик (F)";
             return IsCut ? "Резать ещё (F)" : "Резать (F)";
         }
 
         public void Use(Item held, RaycastHit hit, float dt, bool pressed, PlayerInteractor who)
         {
+            if (_onion != null)
+            {
+                if (held == null) PullOnionSkin(hit, pressed, who);
+                return;
+            }
             if (!CanPeelWith(held)) return;
             if (!OnBoard)
             {
                 if (pressed) who.ShowMessage("Положи на разделочную доску (E), чтобы чистить.");
+                return;
+            }
+            if (_peel != null)
+            {
+                PeelSurface(held, hit, who);
                 return;
             }
             // чистим ту зону, на которую смотрим (двигать мышью не нужно — просто держи ЛКМ)
@@ -239,9 +271,71 @@ namespace Beshbarmak.Cooking
                 who.ShowMessage(type == IngredientType.Potato ? "Картофель чистый!" : "Лук очищен!", 2f);
         }
 
+        /// Чистка картошки: лезвие идёт за прицелом по настоящей поверхности, кожура снимается полосой.
+        void PeelSurface(Item held, RaycastHit hit, PlayerInteractor who)
+        {
+            Transform cam = who.PlayerCamera != null ? who.PlayerCamera.transform : null;
+            var ray = cam != null ? new Ray(cam.position, cam.forward) : new Ray(hit.point + hit.normal * 0.3f, -hit.normal);
+            if (!_peel.RaycastSurface(ray, out var p, out var n)) return;
+
+            var tool = held.GetComponent<PeelerTool>();
+            if (tool != null) tool.Touch(p, n, cam);
+
+            if (_peel.Peel(p, n) > 0f) Refresh(false);
+            if (!_cleanMsg && SkinLeft < 0.02f)
+            {
+                _cleanMsg = true;
+                who.ShowMessage("Картофель чистый!", 2f);
+            }
+        }
+
+        /// Лук: держим ЛКМ и ведём прицел вниз — полоска шелухи под прицелом отгибается и отрывается.
+        void PullOnionSkin(RaycastHit hit, bool pressed, PlayerInteractor who)
+        {
+            if (IsCut || SkinLeft < 0.02f) return;
+            if (!OnBoard)
+            {
+                if (pressed) who.ShowMessage("Положи лук на разделочную доску (E), чтобы чистить.");
+                return;
+            }
+            if (!_onion.EndsTrimmed)
+            {
+                if (pressed) who.ShowMessage("Сначала срежь оба кончика ножом для овощей (F).", 2.5f);
+                return;
+            }
+
+            if (pressed || _pullStrip < 0)
+            {
+                _pullStrip = _onion.PickStrip(hit.point);
+                _pullY = hit.point.y;
+                return;
+            }
+
+            float down = _pullY - hit.point.y;
+            _pullY = hit.point.y;
+            if (down <= 0f) return;
+            if (_onion.Pull(_pullStrip, down))
+            {
+                _pullStrip = -1;   // следующая полоска — та, что окажется под прицелом
+                Refresh(false);
+                if (SkinLeft < 0.02f && !_cleanMsg)
+                {
+                    _cleanMsg = true;
+                    who.ShowMessage("Лук очищен!", 2f);
+                }
+            }
+        }
+
         public void Alt(Item held, RaycastHit hit, PlayerInteractor who)
         {
             if (!CanCutWith(held)) return;
+            if (_onion != null && !IsCut && !_onion.EndsTrimmed)
+            {
+                if (!OnBoard) { who.ShowMessage("Положи лук на разделочную доску (E), чтобы резать."); return; }
+                var cam = who.PlayerCamera != null ? who.PlayerCamera.transform.position : hit.point + hit.normal;
+                who.ShowMessage(_onion.TrimEnd(hit.point, cam - transform.position), 2.5f);
+                return;
+            }
             if (!OnBoard) { who.ShowMessage("Положи на разделочную доску (E), чтобы резать."); return; }
             if (type == IngredientType.Meat && !Cooked)
             {
@@ -267,6 +361,7 @@ namespace Beshbarmak.Cooking
             {
                 _skinFixed = SkinLeft;
                 if (_patches != null) foreach (var p in _patches) if (p != null) Destroy(p.gameObject);
+                if (_onion != null) _onion.OnCut();
                 _patches = null;
                 if (_body != null) _body.gameObject.SetActive(false);
                 transform.rotation = _baseRot;
@@ -280,6 +375,12 @@ namespace Beshbarmak.Cooking
 
         public override void Rotate()
         {
+            if (_onion != null && !IsCut)
+            {
+                // лук всегда стоит ровно — поворачиваем вокруг оси на одну полоску шелухи
+                transform.Rotate(0f, 360f / OnionPeel.StripCount, 0f, Space.World);
+                return;
+            }
             if (HasSkin && !IsCut && OnBoard)
             {
                 _orient = (_orient + 1) % Orients.Length;
@@ -298,6 +399,8 @@ namespace Beshbarmak.Cooking
             {
                 var sb = new StringBuilder(displayName);
                 var parts = new System.Collections.Generic.List<string>();
+                if (_onion != null && !IsCut && !_onion.EndsTrimmed)
+                    parts.Add(_onion.TopTrimmed ? "срезать корешок" : _onion.RootTrimmed ? "срезать верхушку" : "кончики не срезаны");
                 if (HasSkin)
                     parts.Add(SkinLeft < 0.02f ? "очищен" : $"не очищен ({Mathf.RoundToInt(SkinLeft * 100f)}% кожуры)");
                 parts.Add(IsCut ? $"нарезан на {_pieces.Count}" : "целый");
