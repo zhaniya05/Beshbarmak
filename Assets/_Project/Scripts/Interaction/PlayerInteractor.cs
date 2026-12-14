@@ -84,7 +84,11 @@ namespace Beshbarmak.Interaction
             PlacementSurface placeSurf = null;
             RaycastHit placeHit = default;
             bool canPlace = active && Held != null && Held.placeable && FindPlacement(out placeSurf, out placeHit);
-            if (canPlace && !precise)
+            // «толстый» луч нашёл ёмкость, а точный ушёл мимо (в стол у края миски): если прицел почти на ней — это она
+            bool nearTarget = has && !precise && canPlace
+                              && (hit.collider.bounds.ClosestPoint(placeHit.point) - placeHit.point).sqrMagnitude < 0.2f * 0.2f;
+            bool wantsReceiver = recv != null && Held != null && recv.ReceivePrompt(Held) != null;
+            if (canPlace && !precise && !(nearTarget && wantsReceiver))
             {
                 // «толстый» луч зацепил соседний предмет, а прицел — на столе: ставим, а не кладём в соседа
                 recv = null;

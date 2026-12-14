@@ -23,6 +23,9 @@ namespace Beshbarmak.UI
         GameInput.BindingEntry _waiting;
         GUIStyle _title, _btn, _label, _box, _small;
         Texture2D _bg;
+        Camera _menuCam, _playerCam;
+        readonly System.Collections.Generic.List<Renderer> _hidden = new System.Collections.Generic.List<Renderer>();
+        bool _camOn;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { _mainShown = false; _inst = null; IsOpen = false; }
@@ -43,6 +46,8 @@ namespace Beshbarmak.UI
 
         void OnSceneLoaded(Scene s, LoadSceneMode m)
         {
+            // объекты старой сцены уничтожены — забываем камеру меню и скрытые потолки
+            _camOn = false; _menuCam = null; _playerCam = null; _hidden.Clear();
             GameSettings.Apply();
             ShowMainIfNeeded();
         }
@@ -77,6 +82,8 @@ namespace Beshbarmak.UI
             if (_waiting != null && !GameInput.Rebinding) _waiting = null;
             if (GameInput.Rebinding || Time.frameCount < GameInput.RebindBusyUntilFrame) return;
 
+            UpdateBackdrop();
+
             if (GameInput.PausePressed)
             {
                 switch (_page)
@@ -90,19 +97,74 @@ namespace Beshbarmak.UI
 
         void OnDestroy() { if (IsOpen) { IsOpen = false; Time.timeScale = 1f; } }
 
+        // ------------------------------------------------------------------ фон главного меню: дом сверху под углом 3/4
+
+        // Положение камеры: расстояние, высота, куда смотрит, амплитуда покачивания (градусы).
+        const float CamRadius = 8.5f, CamHeight = 10f, CamSway = 22f, CamBaseYaw = -35f;
+        static readonly Vector3 CamTarget = new Vector3(0f, 0.8f, 0f);
+
+        void UpdateBackdrop()
+        {
+            bool want = _page == Page.Main || (_page == Page.Settings && _settingsFrom == Page.Main);
+            if (want != _camOn) SetBackdrop(want);
+            if (!_camOn || _menuCam == null) return;
+
+            float yaw = (CamBaseYaw + Mathf.Sin(Time.unscaledTime * 0.18f) * CamSway) * Mathf.Deg2Rad;
+            var pos = CamTarget + new Vector3(Mathf.Sin(yaw) * CamRadius, CamHeight, -Mathf.Cos(yaw) * CamRadius);
+            _menuCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(CamTarget - pos));
+        }
+
+        void SetBackdrop(bool on)
+        {
+            _camOn = on;
+            if (on)
+            {
+                if (_playerCam == null)
+                {
+                    var fpc = FindAnyObjectByType<FirstPersonController>();
+                    if (fpc != null) _playerCam = fpc.GetComponentInChildren<Camera>();
+                }
+                if (_menuCam == null)
+                {
+                    var go = new GameObject("MenuCamera");
+                    _menuCam = go.AddComponent<Camera>();
+                    _menuCam.fieldOfView = 38f;
+                    _menuCam.nearClipPlane = 0.3f;
+                    _menuCam.farClipPlane = 200f;
+                    _menuCam.depth = 50f;
+                    _menuCam.clearFlags = CameraClearFlags.Skybox;
+                }
+                _menuCam.enabled = true;
+                if (_playerCam != null) _playerCam.enabled = false;
+
+                // крыша мешает смотреть внутрь дома — прячем потолок
+                _hidden.Clear();
+                foreach (var r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude))
+                    if (r.name == "Ceiling" && r.enabled) { r.enabled = false; _hidden.Add(r); }
+            }
+            else
+            {
+                if (_menuCam != null) _menuCam.enabled = false;
+                if (_playerCam != null) _playerCam.enabled = true;
+                foreach (var r in _hidden) if (r != null) r.enabled = true;
+                _hidden.Clear();
+            }
+        }
+
         // ------------------------------------------------------------------ GUI
 
         void Styles()
         {
             if (_title != null) return;
-            _bg = new Texture2D(1, 1);
-            _bg.SetPixel(0, 0, new Color(0.04f, 0.03f, 0.03f, 0.92f));
-            _bg.Apply();
+            UIKit.Ensure();
+            _bg = Texture2D.whiteTexture;
             _title = new GUIStyle(GUI.skin.label) { fontSize = 64, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _title.normal.textColor = new Color(1f, 0.85f, 0.5f);
-            _btn = new GUIStyle(GUI.skin.button) { fontSize = 30 };
+            _title.normal.textColor = UIKit.TitleColor;
+            _btn = new GUIStyle(UIKit.MenuButton) { fontSize = 30 };
             _label = new GUIStyle(GUI.skin.label) { fontSize = 26, alignment = TextAnchor.MiddleLeft };
+            _label.normal.textColor = UIKit.MenuTextColor;
             _small = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
+            _small.normal.textColor = UIKit.MenuTextColor;
             _box = new GUIStyle(GUI.skin.box);
         }
 
@@ -115,7 +177,11 @@ namespace Beshbarmak.UI
             GUI.matrix = Matrix4x4.Scale(new Vector3(k, k, 1f));
             float W = Screen.width / k, H = 1080f;
 
+            float dim = _page == Page.Main ? UIKit.MainDimAlpha : _page == Page.Pause ? UIKit.PauseDimAlpha : UIKit.SettingsDimAlpha;
+            var oldColor = GUI.color;
+            GUI.color = new Color(UIKit.MenuDim.r, UIKit.MenuDim.g, UIKit.MenuDim.b, dim);
             GUI.DrawTexture(new Rect(0, 0, W, H), _bg);
+            GUI.color = oldColor;
             GUI.Label(new Rect(0, 60, W, 100), "БЕШБАРМАК", _title);
 
             switch (_page)
@@ -225,7 +291,7 @@ namespace Beshbarmak.UI
         GUIStyle _tog;
         GUIStyle Toggle()
         {
-            if (_tog == null) { _tog = new GUIStyle(GUI.skin.toggle) { fontSize = 26 }; _tog.normal.textColor = Color.white; _tog.onNormal.textColor = Color.white; }
+            if (_tog == null) { _tog = new GUIStyle(GUI.skin.toggle) { fontSize = 26 }; _tog.normal.textColor = UIKit.MenuTextColor; _tog.onNormal.textColor = UIKit.MenuTextColor; _tog.hover.textColor = UIKit.MenuTextColor; _tog.onHover.textColor = UIKit.MenuTextColor; }
             return _tog;
         }
 

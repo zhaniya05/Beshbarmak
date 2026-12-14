@@ -9,11 +9,12 @@ namespace Beshbarmak.UI
     public class CookingHUD : MonoBehaviour
     {
         bool _showRecipe;
-        GUIStyle _label, _title, _box, _big;
+        float _tab; // 0 = панель спрятана, 1 = выдвинута
+        GUIStyle _label, _title, _box, _big, _paper;
         Texture2D _bg;
 
         const string Recipe =
-@"<b>БЕШБАРМАК — рецепт</b>
+@"<b><size=26>БЕШБАРМАК — рецепт</size></b>
 
 <b>1. Мясо.</b> Положи сырое мясо в большую кастрюлю (E), набери воды ~2 л в раковине (около 2/3 кастрюли), поставь на плиту и включи сильный огонь. Как закипит — убавь до слабого. Посоли бульон и пробуй половником. Мясо варится ~80 с с момента кипения — когда готово, сразу достань (ЛКМ по кастрюле, руки пустые). Не недовари и не переваривай.
 <b>2. Овощи.</b> Почисть картофель чистилкой и лук ножом (держи ЛКМ и води мышью). Нарезать можно как удобно.
@@ -42,6 +43,8 @@ namespace Beshbarmak.UI
         void Update()
         {
             if (GameInput.PanelPressed && !RecipeNote.Reading) _showRecipe = !_showRecipe;
+            float target = _showRecipe && !RecipeNote.Reading ? 1f : 0f;
+            _tab = Mathf.MoveTowards(_tab, target, Time.unscaledDeltaTime * 4f);
             DebugUpdate();
         }
 
@@ -126,16 +129,21 @@ namespace Beshbarmak.UI
             _box = new GUIStyle(GUI.skin.box);
             _box.normal.background = _bg;
             _big = new GUIStyle(_label) { fontSize = 30, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            _paper = new GUIStyle(_label);
+            _paper.normal.textColor = UIKit.InkColor;
         }
 
         void OnGUI()
         {
             Init();
+            UIKit.Ensure();
             float k = Screen.height / 900f;
             float W = Screen.width, H = Screen.height;
             _label.fontSize = Mathf.RoundToInt(18 * k);
             _title.fontSize = Mathf.RoundToInt(20 * k);
             _big.fontSize = Mathf.RoundToInt(30 * k);
+            _paper.fontSize = Mathf.RoundToInt(19 * k);
+            _paper.normal.textColor = UIKit.InkColor;
 
             var pi = PlayerInteractor.Instance;
             var gd = GameDirector.Instance;
@@ -165,19 +173,8 @@ namespace Beshbarmak.UI
                 }
             }
 
-            if (RecipeNote.Reading)
-            {
-                float w = Mathf.Min(W - 40 * k, 900 * k);
-                float h = Mathf.Min(H - 40 * k, _label.CalcHeight(new GUIContent(Recipe), w - 20 * k) + 24 * k);
-                DrawBox(new Rect(W * 0.5f - w * 0.5f, 20 * k, w, h), Recipe);
-            }
-            else if (_showRecipe)
-            {
-                float w = Mathf.Min(W - 40 * k, 760 * k);
-                string txt = DayConditions();
-                float h = _label.CalcHeight(new GUIContent(txt), w - 20 * k) + 24 * k;
-                DrawBox(new Rect(W * 0.5f - w * 0.5f, 20 * k, w, h), txt);
-            }
+            if (RecipeNote.Reading) DrawRecipePaper(W, H, k);
+            if (_tab > 0.001f) DrawTabPaper(H, k);
 
             var dn = DayNightCycle.Instance;
             if (dn != null)
@@ -244,6 +241,38 @@ namespace Beshbarmak.UI
             t += $"\n<b>Всего: {gd.EndingTotal} из {DayNightCycle.MaxDay * 3}</b> (для хорошей концовки нужно {GameDirector.GoodEndingStars})\n\nEnter — начать заново";
             float w = Mathf.Min(Screen.width * 0.8f, 900f);
             GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height * 0.22f, w, Screen.height * 0.7f), t, _label);
+        }
+
+        /// Рецепт: большой лист бумаги по центру, чёрный текст.
+        void DrawRecipePaper(float W, float H, float k)
+        {
+            var old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.4f);
+            GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture);
+            GUI.color = old;
+
+            string txt = Recipe.Replace("<size=14>", "<size=" + Mathf.RoundToInt(15 * k) + ">")
+                                .Replace("<size=26>", "<size=" + Mathf.RoundToInt(28 * k) + ">");
+            float pad = 34 * k;
+            float w = Mathf.Min(W - 40 * k, 780 * k);
+            float h = Mathf.Min(H - 30 * k, _paper.CalcHeight(new GUIContent(txt), w - pad * 2) + pad * 2);
+            var r = new Rect(W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h);
+            UIKit.DrawPaper(r, 8 * k);
+            GUI.Label(new Rect(r.x + pad, r.y + pad, r.width - pad * 2, r.height - pad * 2), txt, _paper);
+        }
+
+        /// Условия дня: бумажка, которая выезжает слева.
+        void DrawTabPaper(float H, float k)
+        {
+            string txt = DayConditions();
+            float pad = 22 * k;
+            float w = 440 * k;
+            float h = Mathf.Min(H - 70 * k, _paper.CalcHeight(new GUIContent(txt), w - pad * 2) + pad * 2);
+            float ease = _tab * _tab * (3f - 2f * _tab);
+            float x = Mathf.Lerp(-w - 30 * k, 14 * k, ease);
+            var r = new Rect(x, 44 * k, w, h);
+            UIKit.DrawPaper(r, 6 * k);
+            GUI.Label(new Rect(r.x + pad, r.y + pad, r.width - pad * 2, r.height - pad * 2), txt, _paper);
         }
 
         void DrawBox(Rect r, string text)

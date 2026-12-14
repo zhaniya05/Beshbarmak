@@ -2608,12 +2608,12 @@ MonoBehaviour:
   m_GameObject: {fileID: 309704146}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 825780779}
+  m_Script: {fileID: 11500000, guid: b7e41c2a9d3f4e18a5c60d7f2e91b3a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Beshbarmak.Cooking.BurnerKnob
   prompt: "\u0412\u0437\u0430\u0438\u043C\u043E\u0434\u0435\u0439\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C"
   interactable: 1
-  slot: {fileID: 0}
+  slot: {fileID: 1830029709}
 --- !u!65 &309704149
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -6069,12 +6069,12 @@ MonoBehaviour:
   m_GameObject: {fileID: 798823560}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 825780779}
+  m_Script: {fileID: 11500000, guid: b7e41c2a9d3f4e18a5c60d7f2e91b3a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Beshbarmak.Cooking.BurnerKnob
   prompt: "\u0412\u0437\u0430\u0438\u043C\u043E\u0434\u0435\u0439\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C"
   interactable: 1
-  slot: {fileID: 0}
+  slot: {fileID: 1435222720}
 --- !u!65 &798823563
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -11282,7 +11282,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1413094327}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 825780779}
+  m_Script: {fileID: 11500000, guid: b7e41c2a9d3f4e18a5c60d7f2e91b3a4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Beshbarmak.Cooking.BurnerKnob
   prompt: "\u0412\u0437\u0430\u0438\u043C\u043E\u0434\u0435\u0439\u0441\u0442\u0432\u043E\u0432\u0430\u0442\u044C"
