@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Beshbarmak.UI
 {
-    /// Простой HUD на OnGUI: что в руках, подсказки ЛКМ/F, информация о предмете, рецепт (Tab), итог.
+    /// Простой HUD на OnGUI: что в руках, подсказки ЛКМ/F, информация о предмете, условия дня (Tab), рецепт со стены, итог.
     public class CookingHUD : MonoBehaviour
     {
         bool _showRecipe;
@@ -13,23 +13,104 @@ namespace Beshbarmak.UI
         Texture2D _bg;
 
         const string Recipe =
-@"<b>БЕШБАРМАК — порядок готовки</b>
+@"<b>БЕШБАРМАК — рецепт</b>
 
-<b>1. Мясо.</b> Положи сырое мясо в большую кастрюлю (E), поставь её в раковину под кран (E по крану — вода течёт), набери воды ~2 л (около 2/3 кастрюли), поставь на плиту (на конфорку), включи сильный огонь (E по ручке).
-<b>2.</b> Как закипит — убавь до слабого огня. Посоли бульон (соль, ЛКМ) и пробуй половником (ЛКМ с полным половником) — в самый раз, не больше. Мясо варится ~80 с кипения — когда готово, сразу достань (ЛКМ по кастрюле, руки пустые).
-<b>3. Овощи.</b> Положи картофель/лук на доску. Картофель чистят чистилкой, лук — ножом (держи ЛКМ и води мышью; R — повернуть). Нарежь ножом для овощей (F): картофель 3–6 см, лук тонко.
-<b>4. Тесто</b> (по рецепту): мука 2–2,5 ст., 2 яйца, соль ¾ ч.л., 1 половник (0,5 ст.) воды или бульона, 1 ст.л. масла. Замеси (держи ЛКМ над миской, води мышью) ~20–40 с — гладкое, упругое. Накрой крышкой на отдых (~15 с).
-<b>5. Картофель</b> закинь в кастрюлю, когда мясо сварилось на ~3/4 (по Info кастрюли), варить, пока не станет готов.
-<b>6. Тесто:</b> достань (F, без крышки), положи на стол, раскатай скалкой (ЛКМ + движение мышью): не тонко (порвётся) и не толсто. Ножом для теста (F) нарежь на ромбики/квадраты 3–9 см.
-<b>7. Лук:</b> перелей половником бульон в маленькую кастрюлю с луком (3–4 половника), поставь на плиту, посоли и поперчи, свари.
-<b>8.</b> Мясо и картофель достань, нарежь мясо ножом для мяса. Свари тесто в бульоне и достань вовремя.
-<b>9.</b> Положи на большую тарелку тесто, мясо, картофель и лук.
+<b>1. Мясо.</b> Положи сырое мясо в большую кастрюлю (E), набери воды ~2 л в раковине (около 2/3 кастрюли), поставь на плиту и включи сильный огонь. Как закипит — убавь до слабого. Посоли бульон и пробуй половником. Мясо варится ~80 с с момента кипения — когда готово, сразу достань (ЛКМ по кастрюле, руки пустые). Не недовари и не переваривай.
+<b>2. Овощи.</b> Почисть картофель чистилкой и лук ножом (держи ЛКМ и води мышью). Нарезать можно как удобно.
+<b>3. Тесто:</b> мука 2–2,5 ст., 2 яйца, соль ¾ ч.л., 1 половник (0,5 ст.) воды или бульона, 1 ст.л. масла. Замеси, накрой крышкой, дай отдохнуть. Раскатай и нарежь на квадраты. Свари в бульоне и достань вовремя — не сырое и не разваренное.
+<b>4. Картофель</b> закинь в кастрюлю, когда мясо сварилось на ~3/4 (по Info кастрюли), вари до готовности.
+<b>5. Лук:</b> перелей половником бульон в маленькую кастрюлю с луком (3–4 половника), поставь на плиту, посоли и поперчи, свари.
+<b>6.</b> Положи на большую тарелку тесто, мясо, картофель и лук и подай.
 
-<b>Управление:</b> E — взять/положить/налить/включить, ЛКМ (держать) — сыпать, месить, чистить, раскатывать, достать из кастрюли; F — резать / достать тесто; R — повернуть предмет; G — бросить предмет из рук; Tab — эта подсказка.";
+<size=14>E / Tab / Esc — закрыть</size>";
+
+        const string Controls =
+@"<b>Управление:</b> E — взять/положить/налить/включить; ЛКМ (держать) — сыпать, месить, чистить, раскатывать; F — резать / достать тесто; R — повернуть предмет; G — бросить предмет из рук; Tab — условия дня. Рецепт висит на стене справа от двери — подойди и нажми E.";
+
+        static string DayConditions()
+        {
+            string s = $"<b>День {DayNightCycle.Day} из {DayNightCycle.MaxDay} — условия</b>\n\n" +
+                       $"• Приготовь бешбармак и подай его до заката ({DayNightCycle.FormatHours(DayNightCycle.SunsetFor(DayNightCycle.Day))}).\n";
+            foreach (var task in DayTasks.For(DayNightCycle.Day)) s += "• " + task + "\n";
+            s += "\n<b>Оценки прошлых дней:</b> ";
+            if (DayNightCycle.Day == 1) s += "—";
+            for (int d = 1; d < DayNightCycle.Day; d++) s += $"день {d}: {Mathf.Max(0, GameSave.GetStars(d))}/3  ";
+            s += $"\n(для хорошей концовки нужно набрать {GameDirector.GoodEndingStars} из {DayNightCycle.MaxDay * 3})\n";
+            return s + "\n" + Controls;
+        }
 
         void Update()
         {
-            if (GameInput.PanelPressed) _showRecipe = !_showRecipe;
+            if (GameInput.PanelPressed && !RecipeNote.Reading) _showRecipe = !_showRecipe;
+            DebugUpdate();
+        }
+
+        // ------------------------------------------------------------------ отладочная панель (F1)
+
+        bool _debugOpen;
+
+        static float Sunset => DayNightCycle.Instance != null ? DayNightCycle.Instance.SunsetHour : 20f;
+
+        void DebugUpdate()
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null) return;
+            if (kb.f1Key.wasPressedThisFrame) _debugOpen = !_debugOpen;
+            if (kb.f2Key.wasPressedThisFrame) DebugAction(0);
+            if (kb.f3Key.wasPressedThisFrame) DebugAction(1);
+            if (kb.f4Key.wasPressedThisFrame) DebugAction(2);
+            if (kb.f5Key.wasPressedThisFrame) DebugAction(3);
+            if (kb.f6Key.wasPressedThisFrame) DebugAction(4);
+            if (kb.f7Key.wasPressedThisFrame) DebugAction(5);
+            if (kb.f8Key.wasPressedThisFrame) DebugAction(6);
+            if (kb.f9Key.wasPressedThisFrame) DebugAction(7);
+        }
+
+        static readonly string[] DebugLabels =
+        {
+            "F2  Предыдущий день", "F3  Следующий день", "F4  +1 час", "F5  За 2 мин до заката",
+            "F6  Закат (монстр придёт)", "F7  Засчитать блюдо", "F8  Лечь спать сейчас (смена дня)", "F9  Перезапустить день",
+        };
+
+        void DebugAction(int i)
+        {
+            var gd = GameDirector.Instance;
+            var dn = DayNightCycle.Instance;
+            switch (i)
+            {
+                case 0: if (gd != null) gd.DebugSetDay(DayNightCycle.Day <= 1 ? DayNightCycle.MaxDay : DayNightCycle.Day - 1); break;
+                case 1: if (gd != null) gd.DebugSetDay(DayNightCycle.Day >= DayNightCycle.MaxDay ? 1 : DayNightCycle.Day + 1); break;
+                case 2: if (dn != null) dn.DebugSetHour(dn.Hours + 1f); break;
+                case 3: if (dn != null) dn.DebugSetHour(Sunset - 2f / 60f); break;
+                case 4: if (dn != null) dn.DebugSetHour(Sunset + 0.01f); break;
+                case 5: if (gd != null) gd.DebugWin(); break;
+                case 6: if (gd != null) gd.DebugSleepNow(); break;
+                case 7: if (gd != null) gd.DebugSetDay(DayNightCycle.Day); break;
+            }
+        }
+
+        void DebugGUI(float k)
+        {
+            if (!_debugOpen)
+            {
+                GUI.Label(new Rect(12 * k, 8 * k, 400 * k, 24 * k), "F1 — отладка", _label);
+                return;
+            }
+            float w = 340 * k, bh = 34 * k, pad = 8 * k;
+            float h = pad * 2 + 30 * k + DebugLabels.Length * (bh + 4 * k);
+            var r = new Rect(12 * k, 8 * k, w, h);
+            GUI.Box(r, GUIContent.none, _box);
+            GUI.Label(new Rect(r.x + pad, r.y + pad, w - pad * 2, 28 * k), "<b>ОТЛАДКА</b> (Esc — курсор для кнопок)", _label);
+            var old = GUI.skin.button.fontSize;
+            GUI.skin.button.fontSize = Mathf.RoundToInt(16 * k);
+            GUI.skin.button.alignment = TextAnchor.MiddleLeft;
+            for (int i = 0; i < DebugLabels.Length; i++)
+            {
+                var br = new Rect(r.x + pad, r.y + pad + 30 * k + i * (bh + 4 * k), w - pad * 2, bh);
+                if (GUI.Button(br, DebugLabels[i])) DebugAction(i);
+            }
+            GUI.skin.button.fontSize = old;
+            GUI.skin.button.alignment = TextAnchor.MiddleCenter;
         }
 
         void Init()
@@ -59,6 +140,8 @@ namespace Beshbarmak.UI
             var pi = PlayerInteractor.Instance;
             var gd = GameDirector.Instance;
 
+            DebugGUI(k);
+
             if (pi != null)
             {
                 // Что в руках — слева внизу
@@ -67,7 +150,7 @@ namespace Beshbarmak.UI
                     : "<b>Руки свободны</b>";
                 if (pi.Held != null && !string.IsNullOrEmpty(pi.Held.Info) && !(pi.Held is Pot))
                     held += "\n" + pi.Held.Info;
-                DrawBox(new Rect(12 * k, H - 110 * k, 520 * k, 98 * k), held + "\n<size=" + Mathf.RoundToInt(14 * k) + ">Tab — рецепт и управление</size>");
+                DrawBox(new Rect(12 * k, H - 110 * k, 520 * k, 98 * k), held + "\n<size=" + Mathf.RoundToInt(14 * k) + ">Tab — условия дня</size>");
 
                 // Подсказки под прицелом
                 string hints = "";
@@ -82,11 +165,18 @@ namespace Beshbarmak.UI
                 }
             }
 
-            if (_showRecipe)
+            if (RecipeNote.Reading)
             {
-                float w = Mathf.Min(W - 40 * k, 980 * k);
-                var r = new Rect(W * 0.5f - w * 0.5f, 20 * k, w, H - 40 * k);
-                DrawBox(r, Recipe);
+                float w = Mathf.Min(W - 40 * k, 900 * k);
+                float h = Mathf.Min(H - 40 * k, _label.CalcHeight(new GUIContent(Recipe), w - 20 * k) + 24 * k);
+                DrawBox(new Rect(W * 0.5f - w * 0.5f, 20 * k, w, h), Recipe);
+            }
+            else if (_showRecipe)
+            {
+                float w = Mathf.Min(W - 40 * k, 760 * k);
+                string txt = DayConditions();
+                float h = _label.CalcHeight(new GUIContent(txt), w - 20 * k) + 24 * k;
+                DrawBox(new Rect(W * 0.5f - w * 0.5f, 20 * k, w, h), txt);
             }
 
             var dn = DayNightCycle.Instance;
@@ -111,23 +201,49 @@ namespace Beshbarmak.UI
 
             if (gd != null)
             {
-                if (gd.Phase == GamePhase.Won && gd.SleepFade <= 0f)
+                if (gd.EndingActive)
+                    EndingOverlay(gd, k);
+                else if (gd.Phase == GamePhase.Won && gd.SleepFade <= 0f)
                 {
-                    string msg;
+                    string head = gd.MistakeCount == 0 ? "БЕШБАРМАК УДАЛСЯ!" : $"БЕШБАРМАК ПОДАН (ошибок: {gd.MistakeCount})";
+                    string msg = $"<b>{head}</b>  Оценка дня: {gd.LastStars} из 3\n";
+                    foreach (var reason in gd.Reasons) msg += "• " + reason + "\n";
                     if (gd.GameComplete)
-                        msg = "<b>БЕШБАРМАК УДАЛСЯ! Все 5 дней пройдены.</b>\nМонстр ушёл голодным.\nЛяг спать (кровать, E) — начнётся первый день заново";
+                        msg += "Ляг спать (кровать, E) — узнаешь, чем всё закончится.";
                     else
                     {
                         int nd = DayNightCycle.Day + 1;
-                        msg = "<b>БЕШБАРМАК УДАЛСЯ!</b> Монстр ушёл голодным. Иди к кровати и ляг спать (E).\n" +
-                              $"Завтра солнце сядет уже в {DayNightCycle.FormatHours(DayNightCycle.SunsetFor(nd))} (день {nd}).";
+                        msg += $"Иди к кровати и ляг спать (E). Завтра солнце сядет в {DayNightCycle.FormatHours(DayNightCycle.SunsetFor(nd))} (день {nd}).";
                     }
                     float w = Mathf.Min(W - 40 * k, 900 * k);
-                    DrawBox(new Rect(W * 0.5f - w * 0.5f, H * 0.08f, w, 110 * k), msg);
+                    float h = _label.CalcHeight(new GUIContent(msg), w - 20 * k) + 24 * k;
+                    DrawBox(new Rect(W * 0.5f - w * 0.5f, H * 0.08f, w, h), msg);
                 }
                 else if (gd.Phase == GamePhase.Bitten)
                     Overlay(new Color(0.5f, 0f, 0f, 0.85f), "МОНСТР ТЕБЯ СЪЕЛ", gd.Reasons);
             }
+        }
+
+        const string GoodEndingText = "Монстр наелся и ушёл довольным. Больше он не вернётся.";
+        const string BadEndingText = "Монстр так и остался голодным. Ночи на кухне теперь будут долгими…";
+
+        void EndingOverlay(GameDirector gd, float k)
+        {
+            var old = GUI.color;
+            GUI.color = Color.black;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = old;
+
+            GUI.Label(new Rect(0, Screen.height * 0.1f, Screen.width, 80 * k),
+                gd.GoodEnding ? "ХОРОШАЯ КОНЦОВКА" : "ПЛОХАЯ КОНЦОВКА", _big);
+
+            string t = gd.GoodEnding ? GoodEndingText : BadEndingText;
+            t += "\n\n<b>Итоги по дням:</b>\n";
+            for (int i = 0; i < gd.EndingStars.Length; i++)
+                t += $"День {i + 1}: {gd.EndingStars[i]} из 3\n";
+            t += $"\n<b>Всего: {gd.EndingTotal} из {DayNightCycle.MaxDay * 3}</b> (для хорошей концовки нужно {GameDirector.GoodEndingStars})\n\nEnter — начать заново";
+            float w = Mathf.Min(Screen.width * 0.8f, 900f);
+            GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height * 0.22f, w, Screen.height * 0.7f), t, _label);
         }
 
         void DrawBox(Rect r, string text)
@@ -148,7 +264,9 @@ namespace Beshbarmak.UI
             {
                 string t = "<b>Что пошло не так:</b>\n";
                 foreach (var r in reasons) t += "• " + r + "\n";
-                t += $"\nEnter — повторить день {DayNightCycle.Day}";
+                t += DayNightCycle.Day >= DayNightCycle.MaxDay
+                    ? "\nДень провален (0 звёзд). Enter — узнать итог"
+                    : $"\nДень {DayNightCycle.Day} провален (0 звёзд). Enter — перейти к следующему дню";
                 float w = Mathf.Min(Screen.width * 0.8f, 1000f);
                 GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height * 0.25f, w, Screen.height * 0.7f), t, _label);
             }

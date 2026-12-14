@@ -72,19 +72,55 @@ namespace Beshbarmak.Cooking
 
         public override void Interact(PlayerInteractor who) => who.TryPick(this);
 
-        /// Налезет ли предмет на другие предметы/стены, если поставить его сюда.
-        public bool WouldOverlapAt(Vector3 pos, Quaternion rot)
+        /// Габарит предмета в его локальных координатах — по всем видимым мешам (а не по одному коллайдеру):
+        /// так учитываются ручки кастрюли, лезвие ножа, крышка, нарезанные куски.
+        public bool LocalBounds(out Bounds b)
         {
-            var bc = GetComponent<BoxCollider>();
-            if (bc == null) return false;
-            Vector3 sc = transform.lossyScale;
-            Vector3 half = Vector3.Scale(bc.size, sc) * 0.5f;
-            Vector3 center = pos + rot * Vector3.Scale(bc.center, sc) + Vector3.up * 0.007f;
-            half = new Vector3(Mathf.Max(0.005f, half.x - 0.006f), Mathf.Max(0.003f, half.y - 0.006f), Mathf.Max(0.005f, half.z - 0.006f));
+            b = default;
+            bool any = false;
+            Matrix4x4 toLocal = transform.worldToLocalMatrix;
+            foreach (var mr in GetComponentsInChildren<MeshRenderer>())
+            {
+                if (!mr.enabled || !mr.gameObject.activeInHierarchy) continue;
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+                Matrix4x4 m = toLocal * mr.transform.localToWorldMatrix;
+                Bounds mb = mf.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 c = mb.center + Vector3.Scale(mb.extents,
+                        new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    Vector3 p = m.MultiplyPoint3x4(c);
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; }
+                    else b.Encapsulate(p);
+                }
+            }
+            return any;
+        }
+
+        /// Налезет ли предмет на другие предметы/стены, если поставить его сюда.
+        /// onto — поверхность, на которую ставим (её собственные коллайдеры не мешают);
+        /// itemsOnly — проверять только другие предметы (для слотов: конфорки, доска).
+        public bool WouldOverlapAt(Vector3 pos, Quaternion rot, PlacementSurface onto = null, bool itemsOnly = false)
+        {
+            if (!LocalBounds(out var lb)) return false;
+            Vector3 sc = BaseScale;
+            sc = new Vector3(Mathf.Abs(sc.x), Mathf.Abs(sc.y), Mathf.Abs(sc.z));
+            Vector3 half = Vector3.Scale(lb.extents, sc);
+            const float tol = 0.006f;   // допускаем касание вплотную
+            half = new Vector3(Mathf.Max(0.004f, half.x - tol), Mathf.Max(0.003f, half.y - tol), Mathf.Max(0.004f, half.z - tol));
+            Vector3 center = pos + rot * Vector3.Scale(lb.center, sc) + Vector3.up * 0.008f;
+
             foreach (var c in Physics.OverlapBox(center, half, rot, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (c.transform.IsChildOf(transform)) continue;
                 if (c.GetComponentInParent<CharacterController>() != null) continue;
+                var it = c.GetComponentInParent<Item>();
+                if (it != null && (it.IsHeld || it.IsContained)) continue;
+                bool isSurfaceItself = onto != null && c.GetComponentInParent<PlacementSurface>() == onto
+                                       && (it == null || it.gameObject == onto.gameObject);
+                if (isSurfaceItself) continue;
+                if (itemsOnly && it == null) continue;
                 return true;
             }
             return false;

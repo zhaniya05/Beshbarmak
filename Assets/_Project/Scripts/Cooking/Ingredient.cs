@@ -8,7 +8,7 @@ namespace Beshbarmak.Cooking
     public enum IngredientType { Meat, Potato, Onion }
 
     /// Мясо / картофель / лук: чистка (картофель — чистилкой, лук — ножом), нарезка, варка.
-    public class Ingredient : Item, ICookable, IUseTarget
+    public class Ingredient : Item, ICookable, IUseTarget, ICutPreview
     {
         [Header("Ingredient")]
         public IngredientType type;
@@ -344,14 +344,10 @@ namespace Beshbarmak.Cooking
             }
 
             bool first = !IsCut;
-            if (_pieces == null)
-            {
-                float cross = type == IngredientType.Meat ? 1f : 0.88f;
-                _pieces = new PieceSet(transform, size, Vector3.zero, false, cross);
-            }
-
-            Vector3 lp = transform.InverseTransformPoint(hit.point);
-            if (!_pieces.AddCut(lp.x, lp.z, false))
+            EnsurePieces();
+            Vector3 lp = CutFrame().inverse.MultiplyPoint3x4(hit.point);
+            bool alongZ = PieceSet.AlongZFor(CutRot, who.PlayerCamera != null ? who.PlayerCamera.transform : null);
+            if (!_pieces.AddCut(lp.x, lp.z, alongZ))
             {
                 who.ShowMessage("Здесь уже разрез или слишком близко к краю.", 1.5f);
                 return;
@@ -371,6 +367,37 @@ namespace Beshbarmak.Cooking
             _lastTintKey = -1;
             _pieces.Rebuild(Color.white);
             Refresh(true);
+        }
+
+        // ------------------------------------------------------------------ нарезка: направление и превью
+
+        void EnsurePieces()
+        {
+            if (_pieces != null) return;
+            float cross = type == IngredientType.Meat ? 1f : 0.88f;
+            // картофель режем в двух направлениях — получаются кубики; мясо и лук — ломтиками
+            _pieces = new PieceSet(transform, size, Vector3.zero, type == IngredientType.Potato, cross);
+        }
+
+        // До первого разреза картошка может лежать «боком» (для чистки) — режем всё равно в её базовой позе.
+        Quaternion CutRot => IsCut ? transform.rotation : _baseRot;
+        Matrix4x4 CutFrame() => Matrix4x4.TRS(transform.position, CutRot, transform.lossyScale);
+
+        public bool CutLine(Item held, RaycastHit hit, Transform cam, out Vector3 a, out Vector3 b, out bool ok)
+        {
+            a = b = default; ok = false;
+            if (!CanCutWith(held) || !OnBoard) return false;
+            if (_onion != null && !IsCut && !_onion.EndsTrimmed) return false;
+            if (type == IngredientType.Meat && !Cooked) return false;
+            EnsurePieces();
+            var m = CutFrame();
+            Vector3 lp = m.inverse.MultiplyPoint3x4(hit.point);
+            bool alongZ = PieceSet.AlongZFor(CutRot, cam);
+            ok = _pieces.CanCut(lp.x, lp.z, alongZ);
+            _pieces.LocalLine(lp.x, lp.z, alongZ, out var la, out var lb);
+            a = m.MultiplyPoint3x4(la);
+            b = m.MultiplyPoint3x4(lb);
+            return true;
         }
 
         public override void Rotate()
@@ -403,7 +430,7 @@ namespace Beshbarmak.Cooking
                     parts.Add(_onion.TopTrimmed ? "срезать корешок" : _onion.RootTrimmed ? "срезать верхушку" : "кончики не срезаны");
                 if (HasSkin)
                     parts.Add(SkinLeft < 0.02f ? "очищен" : $"не очищен ({Mathf.RoundToInt(SkinLeft * 100f)}% кожуры)");
-                parts.Add(IsCut ? $"нарезан на {_pieces.Count}" : "целый");
+                parts.Add(IsCut ? _pieces.Summary(PieceMin, PieceMax) : "целый");
                 if (cook > 0.5f || type == IngredientType.Meat)
                 {
                     string st;

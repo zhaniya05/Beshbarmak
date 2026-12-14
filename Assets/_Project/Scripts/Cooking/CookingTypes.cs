@@ -20,6 +20,12 @@ namespace Beshbarmak.Cooking
     }
 
     /// Действия по ЛКМ (держать) и F (нажать).
+    /// Предмет, который можно резать: показывает, где пройдёт нож (линия в мире от a до b; ok=false — сюда резать нельзя).
+    public interface ICutPreview
+    {
+        bool CutLine(Item held, RaycastHit hit, Transform cam, out Vector3 a, out Vector3 b, out bool ok);
+    }
+
     public interface IUseTarget
     {
         string UseHint(Item held);

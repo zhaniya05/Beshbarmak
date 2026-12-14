@@ -5,14 +5,17 @@ using UnityEngine.InputSystem;
 
 namespace Beshbarmak.Core
 {
-    /// Весь ввод игры — только через новый Input System (InputAction'ы создаются в коде, без старого UnityEngine.Input).
+    /// Весь ввод игры — через новый Input System, действия берутся из ассета «New Actions» (Resources).
     /// Управление: WASD/стрелки — ходьба, мышь — взгляд, Shift — бег, E — взаимодействие,
     /// ЛКМ — действие инструментом, F — резать / достать тесто, R — повернуть предмет, G — бросить, Tab — рецепт,
     /// Esc — освободить курсор, Enter — перезапуск после проигрыша.
     public static class GameInput
     {
+        const string AssetName = "New Actions";
+        const string BindKey = "Besh_bindings";
+
+        static InputActionAsset _asset;
         static InputAction _move, _look, _sprint, _interact, _use, _alt, _rotate, _throw, _panel, _restart, _pause;
-        static bool _ready;
         static readonly List<BindingEntry> Entries = new List<BindingEntry>();
 
         /// Привязка, которую можно переназначить в меню.
@@ -31,49 +34,33 @@ namespace Beshbarmak.Core
         static void ResetStatics()
         {
             // нужен, если в настройках отключён Domain Reload при входе в Play Mode
-            foreach (var a in new[] { _move, _look, _sprint, _interact, _use, _alt, _rotate, _throw, _panel, _restart, _pause })
-                a?.Dispose();
-            _move = _look = _sprint = _interact = _use = _alt = _rotate = _throw = _panel = _restart = _pause = null;
-            _ready = false;
+            if (_asset != null) UnityEngine.Object.Destroy(_asset);
+            _asset = null;
             Entries.Clear();
             Rebinding = false;
         }
 
-        static InputAction Button(string name, params string[] paths)
-        {
-            var a = new InputAction(name, InputActionType.Button);
-            foreach (var p in paths) a.AddBinding(p);
-            a.Enable();
-            return a;
-        }
-
         static void Init()
         {
-            if (_ready) return;
-            _ready = true;
+            if (_asset != null) return;
 
-            _move = new InputAction("Move", InputActionType.Value);
-            _move.AddCompositeBinding("2DVector")
-                .With("Up", "<Keyboard>/w").With("Down", "<Keyboard>/s")
-                .With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
-            _move.AddCompositeBinding("2DVector")
-                .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
-                .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
-            _move.Enable();
+            var source = Resources.Load<InputActionAsset>(AssetName);
+            if (source == null) throw new InvalidOperationException("Не найден ассет ввода Resources/" + AssetName);
+            _asset = UnityEngine.Object.Instantiate(source); // копия: переназначения не портят сам ассет
 
-            _look = new InputAction("Look", InputActionType.Value, "<Mouse>/delta");
-            _look.Enable();
+            _move = _asset.FindAction("Move", true);
+            _look = _asset.FindAction("Look", true);
+            _sprint = _asset.FindAction("Sprint", true);
+            _interact = _asset.FindAction("Interact", true);
+            _use = _asset.FindAction("Use", true);
+            _alt = _asset.FindAction("Alt", true);
+            _rotate = _asset.FindAction("Rotate", true);
+            _throw = _asset.FindAction("Throw", true);
+            _panel = _asset.FindAction("Panel", true);
+            _restart = _asset.FindAction("Restart", true);
+            _pause = _asset.FindAction("Pause", true);
 
-            _sprint = Button("Sprint", "<Keyboard>/leftShift");
-            _interact = Button("Interact", "<Keyboard>/e");
-            _use = Button("Use", "<Mouse>/leftButton");
-            _alt = Button("Alt", "<Keyboard>/f");
-            _rotate = Button("Rotate", "<Keyboard>/r");
-            _throw = Button("Throw", "<Keyboard>/g");
-            _panel = Button("Panel", "<Keyboard>/tab");
-            _restart = Button("Restart", "<Keyboard>/enter", "<Keyboard>/numpadEnter");
-            _pause = Button("Pause", "<Keyboard>/escape");
-
+            // у Move индексы 1–4 — части композита WASD (вверх, вниз, влево, вправо)
             Entries.Add(new BindingEntry { Label = "Вперёд", Action = _move, Index = 1 });
             Entries.Add(new BindingEntry { Label = "Назад", Action = _move, Index = 2 });
             Entries.Add(new BindingEntry { Label = "Влево", Action = _move, Index = 3 });
@@ -86,7 +73,10 @@ namespace Beshbarmak.Core
             Entries.Add(new BindingEntry { Label = "Бросить предмет", Action = _throw, Index = 0 });
             Entries.Add(new BindingEntry { Label = "Рецепт", Action = _panel, Index = 0 });
 
-            LoadBindings();
+            string json = PlayerPrefs.GetString(BindKey, "");
+            if (!string.IsNullOrEmpty(json)) _asset.LoadBindingOverridesFromJson(json);
+
+            _asset.Enable();
         }
 
         public static Vector2 Move
@@ -104,7 +94,6 @@ namespace Beshbarmak.Core
         public static bool PausePressed { get { Init(); return _pause.WasPressedThisFrame(); } }
         public static bool UsePressed { get { Init(); return _use.WasPressedThisFrame(); } }
         public static bool UseHeld { get { Init(); return _use.IsPressed(); } }
-        public static bool ClickPressed => UsePressed;
         public static bool AltPressed { get { Init(); return _alt.WasPressedThisFrame(); } }
         public static bool RotatePressed { get { Init(); return _rotate.WasPressedThisFrame(); } }
         public static bool ThrowPressed { get { Init(); return _throw.WasPressedThisFrame(); } }
@@ -117,8 +106,6 @@ namespace Beshbarmak.Core
         public static bool RestartPressed { get { Init(); return _restart.WasPressedThisFrame(); } }
 
         // ------------------------------------------------------------------ переназначение клавиш
-
-        const string BindPrefix = "Besh_bind_";
 
         public static IReadOnlyList<BindingEntry> Rebindable { get { Init(); return Entries; } }
 
@@ -158,31 +145,14 @@ namespace Beshbarmak.Core
         public static void ResetBindings()
         {
             Init();
-            foreach (var a in new[] { _move, _sprint, _interact, _use, _alt, _rotate, _throw, _panel })
-                a.RemoveAllBindingOverrides();
+            _asset.RemoveAllBindingOverrides();
             SaveBindings();
-        }
-
-        static IEnumerable<InputAction> Rebindables()
-        {
-            yield return _move; yield return _sprint; yield return _interact; yield return _use;
-            yield return _alt; yield return _rotate; yield return _throw; yield return _panel;
         }
 
         static void SaveBindings()
         {
-            foreach (var a in Rebindables())
-                PlayerPrefs.SetString(BindPrefix + a.name, a.SaveBindingOverridesAsJson());
+            PlayerPrefs.SetString(BindKey, _asset.SaveBindingOverridesAsJson());
             PlayerPrefs.Save();
-        }
-
-        static void LoadBindings()
-        {
-            foreach (var a in Rebindables())
-            {
-                string json = PlayerPrefs.GetString(BindPrefix + a.name, "");
-                if (!string.IsNullOrEmpty(json)) a.LoadBindingOverridesFromJson(json);
-            }
         }
     }
 }

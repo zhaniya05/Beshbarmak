@@ -57,7 +57,7 @@ namespace Beshbarmak.Interaction
         private void Update()
         {
             float dt = Time.deltaTime;
-            bool blocked = Beshbarmak.UI.MenuUI.IsOpen || (GameDirector.Instance != null && GameDirector.Instance.InputBlocked);
+            bool blocked = Beshbarmak.UI.MenuUI.IsOpen || RecipeNote.Reading || (GameDirector.Instance != null && GameDirector.Instance.InputBlocked);
             bool active = !blocked;
 
             RaycastHit hit = default;
@@ -124,6 +124,8 @@ namespace Beshbarmak.Interaction
                 if (ui != null) ui.SetFocus(eHint);
             }
 
+            UpdateCutGuide(active && has ? use as ICutPreview : null, hit);
+
             if (!active) return;
 
             // ---------- действия ----------
@@ -172,6 +174,40 @@ namespace Beshbarmak.Interaction
                 return true;
             }
             return false;
+        }
+
+        // ---------- линия, где пройдёт нож ----------
+        Transform _cutGuide;
+        Renderer _cutGuideR;
+        Material _guideOk, _guideBad;
+
+        private void UpdateCutGuide(ICutPreview cut, RaycastHit hit)
+        {
+            Vector3 a = default, b = default;
+            bool ok = false;
+            bool show = cut != null && Held != null && playerCamera != null
+                        && cut.CutLine(Held, hit, playerCamera.transform, out a, out b, out ok);
+            if (!show)
+            {
+                if (_cutGuide != null && _cutGuide.gameObject.activeSelf) _cutGuide.gameObject.SetActive(false);
+                return;
+            }
+            if (_cutGuide == null)
+            {
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                g.name = "CutGuide";
+                Destroy(g.GetComponent<Collider>());
+                _cutGuide = g.transform;
+                _cutGuideR = g.GetComponent<Renderer>();
+                _guideOk = Mats.Runtime(new Color(0.15f, 0.9f, 0.2f));
+                _guideBad = Mats.Runtime(new Color(0.95f, 0.15f, 0.1f));
+            }
+            _cutGuide.gameObject.SetActive(true);
+            Vector3 d = b - a;
+            _cutGuide.position = (a + b) * 0.5f;
+            _cutGuide.rotation = Quaternion.LookRotation(d.sqrMagnitude > 1e-8f ? d : Vector3.forward, Vector3.up);
+            _cutGuide.localScale = new Vector3(0.003f, 0.002f, d.magnitude);
+            _cutGuideR.sharedMaterial = ok ? _guideOk : _guideBad;
         }
 
         private void ThrowHeld()

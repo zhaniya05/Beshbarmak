@@ -57,6 +57,8 @@ namespace Beshbarmak.Cooking
                 if (d > snapRadius) continue;
                 anyInRange = true;
                 if (Busy(s, item) || d >= bestD) continue;
+                // слот свободен, но рядом может стоять что-то большое (кастрюля, доска) — не ставим «внутрь» него
+                if (item.WouldOverlapAt(s.position + Vector3.up * item.restLift, SnapRot(s), this, true)) continue;
                 bestD = d;
                 best = s;
             }
@@ -119,7 +121,7 @@ namespace Beshbarmak.Cooking
         bool FindFreeSpot(Item item, Vector3 point, Quaternion rot, out Vector3 spot)
         {
             spot = point;
-            if (!item.WouldOverlapAt(point + Vector3.up * item.restLift, rot)) return true;
+            if (!item.WouldOverlapAt(point + Vector3.up * item.restLift, rot, this)) return true;
 
             // кольца вокруг точки прицела: 12 направлений, шаг 2.5 см, до 20 см
             for (float r = 0.025f; r <= 0.2f + 1e-4f; r += 0.025f)
@@ -128,7 +130,7 @@ namespace Beshbarmak.Cooking
                 float ang = a * Mathf.PI / 6f + r * 7f;   // сдвиг фазы между кольцами
                 var p = point + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * r;
                 if (!TopAt(p, point.y, out var top)) continue;
-                if (item.WouldOverlapAt(top + Vector3.up * item.restLift, rot)) continue;
+                if (item.WouldOverlapAt(top + Vector3.up * item.restLift, rot, this)) continue;
                 spot = top;
                 return true;
             }

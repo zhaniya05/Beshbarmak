@@ -19,7 +19,7 @@ namespace Beshbarmak.Cooking
     }
 
     /// Тесто: ком → раскатывается скалкой в пласт → режется ножом на ромбики/квадраты → варится.
-    public class Dough : Item, ICookable, IUseTarget
+    public class Dough : Item, ICookable, IUseTarget, ICutPreview
     {
         const float Volume = 0.0004f;     // м³
         const float Aspect = 1.25f;       // ширина / глубина пласта
@@ -151,6 +151,27 @@ namespace Beshbarmak.Cooking
             return null;
         }
 
+        void EnsurePieces()
+        {
+            if (_pieces == null)
+                _pieces = new PieceSet(transform, new Vector3(Width, thickness, Depth),
+                                       new Vector3(0f, thickness * 0.5f, 0f), true);
+        }
+
+        public bool CutLine(Item held, RaycastHit hit, Transform cam, out Vector3 a, out Vector3 b, out bool ok)
+        {
+            a = b = default; ok = false;
+            if (held == null || held.kind != ItemKind.KnifeDough || !rolled || Surface == null) return false;
+            EnsurePieces();
+            Vector3 lp = transform.InverseTransformPoint(hit.point);
+            bool alongZ = PieceSet.AlongZFor(transform.rotation, cam);
+            ok = _pieces.CanCut(lp.x, lp.z, alongZ);
+            _pieces.LocalLine(lp.x, lp.z, alongZ, out var la, out var lb);
+            a = transform.TransformPoint(la);
+            b = transform.TransformPoint(lb);
+            return true;
+        }
+
         public void Alt(Item held, RaycastHit hit, PlayerInteractor who)
         {
             if (held == null || held.kind != ItemKind.KnifeDough) return;
@@ -158,18 +179,9 @@ namespace Beshbarmak.Cooking
             if (Surface == null) { who.ShowMessage("Положи тесто на стол, чтобы резать."); return; }
 
             bool first = !IsCut;
-            if (_pieces == null)
-                _pieces = new PieceSet(transform, new Vector3(Width, thickness, Depth),
-                                       new Vector3(0f, thickness * 0.5f, 0f), true);
-
-            // Нож режет поперёк взгляда: если смотрим вдоль оси Z теста — разрез поперёк Z.
+            EnsurePieces();
             var cam = who.PlayerCamera != null ? who.PlayerCamera.transform : null;
-            bool alongZ = true;
-            if (cam != null)
-            {
-                Vector3 f = transform.InverseTransformDirection(cam.forward);
-                alongZ = Mathf.Abs(f.z) >= Mathf.Abs(f.x);
-            }
+            bool alongZ = PieceSet.AlongZFor(transform.rotation, cam);
             Vector3 lp = transform.InverseTransformPoint(hit.point);
             if (!_pieces.AddCut(lp.x, lp.z, alongZ))
             {
@@ -198,7 +210,7 @@ namespace Beshbarmak.Cooking
                 if (rolled) sb.Append($": толщина {thickness * 1000f:0.0} мм");
                 else sb.Append(": ком");
                 if (torn) sb.Append(", порвано");
-                if (IsCut) sb.Append($", нарезано ({_pieces.Count} шт.)");
+                if (IsCut) sb.Append(", ").Append(_pieces.Summary(CookingRules.DoughPieceMin, CookingRules.DoughPieceMax));
                 if (cook > 0.5f)
                     sb.Append(cook < CookingRules.DoughDone * 0.95f ? ", сыроватое"
                             : cook <= CookingRules.DoughOver ? ", СВАРИЛОСЬ" : ", разварилось");

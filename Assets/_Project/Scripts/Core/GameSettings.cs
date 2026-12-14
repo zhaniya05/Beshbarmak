@@ -67,5 +67,32 @@ namespace Beshbarmak.Core
             PlayerPrefs.SetInt(KHas, 1);
             PlayerPrefs.Save();
         }
+
+        // ---------- звёзды за дни (0…3), -1 = день ещё не сыгран ----------
+        const string KStars = "Besh_Stars_";
+
+        public static int GetStars(int day) => PlayerPrefs.GetInt(KStars + day, -1);
+
+        /// Записывает результат дня. Засчитывается только первая попытка — перезапуск дня оценку не меняет.
+        public static void RecordStars(int day, int stars)
+        {
+            if (GetStars(day) >= 0) return;
+            PlayerPrefs.SetInt(KStars + day, Mathf.Clamp(stars, 0, 3));
+            PlayerPrefs.Save();
+        }
+
+        public static int TotalStars(int maxDay)
+        {
+            int sum = 0;
+            for (int d = 1; d <= maxDay; d++) sum += Mathf.Max(0, GetStars(d));
+            return sum;
+        }
+
+        /// Стереть результаты дней (новая игра / после финала).
+        public static void ResetProgress(int maxDay)
+        {
+            for (int d = 1; d <= maxDay; d++) PlayerPrefs.DeleteKey(KStars + d);
+            PlayerPrefs.Save();
+        }
     }
 }

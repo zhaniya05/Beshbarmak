@@ -15,7 +15,16 @@ namespace Beshbarmak.Cooking
 
         public GamePhase Phase { get; private set; } = GamePhase.Cooking;
         public readonly List<string> Reasons = new List<string>();
-        public bool InputBlocked => Phase == GamePhase.Bitten || _sleeping;
+        public bool InputBlocked => Phase == GamePhase.Bitten || _sleeping || EndingActive;
+
+        /// Хорошая концовка — от стольких звёзд из 15 (3 звезды × 5 дней).
+        public const int GoodEndingStars = 9;
+
+        public int LastStars { get; private set; }
+        public bool EndingActive { get; private set; }
+        public bool GoodEnding { get; private set; }
+        public int EndingTotal { get; private set; }
+        public int[] EndingStars { get; private set; }
         public float SleepFade { get; private set; }
 
         bool _sleeping;
@@ -28,6 +37,7 @@ namespace Beshbarmak.Cooking
 
         void Start()
         {
+            Beshbarmak.Interaction.RecipeNote.Spawn();
             _bed = FindAnyObjectByType<Beshbarmak.Interaction.BedInteractable>();
             if (_bed != null) { _bed.SetCanSleep(false); _bed.Slept += OnSlept; }
 
@@ -37,19 +47,47 @@ namespace Beshbarmak.Cooking
 
         void Update()
         {
-            if (Phase == GamePhase.Bitten && GameInput.RestartPressed)
-                SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            if (EndingActive)
+            {
+                if (GameInput.RestartPressed) SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+                return;
+            }
+
+            if (Phase == GamePhase.Bitten && GameInput.RestartPressed) AdvanceDay();
 
             if (_sleeping)
             {
                 SleepFade = Mathf.Min(1f, SleepFade + Time.deltaTime / 2.5f);
-                if (SleepFade >= 1f)
-                {
-                    DayNightCycle.Day = DayNightCycle.Day >= DayNightCycle.MaxDay ? 1 : DayNightCycle.Day + 1;
-                    SceneManager.LoadScene(SceneManager.GetActiveScene().name);
-                }
+                if (SleepFade >= 1f) { _sleeping = false; AdvanceDay(); }
             }
         }
+
+        /// Следующий день — или финал, если пройден последний.
+        void AdvanceDay()
+        {
+            if (DayNightCycle.Day >= DayNightCycle.MaxDay) { ShowEnding(); return; }
+            DayNightCycle.Day++;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        }
+
+        void ShowEnding()
+        {
+            EndingStars = new int[DayNightCycle.MaxDay];
+            EndingTotal = 0;
+            for (int d = 1; d <= DayNightCycle.MaxDay; d++)
+            {
+                EndingStars[d - 1] = Mathf.Max(0, GameSave.GetStars(d));
+                EndingTotal += EndingStars[d - 1];
+            }
+            GoodEnding = EndingTotal >= GoodEndingStars;
+            EndingActive = true;
+            // игра окончена: следующий запуск начнётся с первого дня
+            GameSave.ResetProgress(DayNightCycle.MaxDay);
+            DayNightCycle.Day = 1;
+        }
+
+        /// 0 ошибок — 3 звезды, 1–3 — 2, 4–7 — 1, 8 и больше — 0 (монстр кусает).
+        public static int StarsFor(int errors) => errors == 0 ? 3 : errors <= 3 ? 2 : errors <= 7 ? 1 : 0;
 
         void OnDestroy()
         {
@@ -61,7 +99,35 @@ namespace Beshbarmak.Cooking
             if (Phase == GamePhase.Won && !_sleeping) _sleeping = true;
         }
 
+        // ------------------------------------------------------------------ отладка
+
+        /// Выставить день и перезапустить сцену.
+        public void DebugSetDay(int day)
+        {
+            DayNightCycle.Day = day;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        }
+
+        /// Засчитать блюдо как удавшееся (можно ложиться спать).
+        public void DebugWin()
+        {
+            if (Phase != GamePhase.Cooking) return;
+            Phase = GamePhase.Won;
+            LastStars = 3;
+            GameSave.RecordStars(DayNightCycle.Day, 3);
+            if (_bed != null) _bed.SetCanSleep(true);
+            Say.Show("[DEBUG] Бешбармак засчитан.", 3f);
+        }
+
+        /// Засчитать блюдо и сразу уйти спать (смена дня).
+        public void DebugSleepNow()
+        {
+            DebugWin();
+            if (Phase == GamePhase.Won) _sleeping = true;
+        }
+
         public bool GameComplete => Phase == GamePhase.Won && DayNightCycle.Day >= DayNightCycle.MaxDay;
+        public int MistakeCount => Reasons.Count;
 
         /// Солнце село, а блюдо не подано.
         public void TimeUp()
@@ -69,6 +135,8 @@ namespace Beshbarmak.Cooking
             if (Phase != GamePhase.Cooking) return;
             Reasons.Clear();
             Reasons.Add("Солнце село, а бешбармак не подан вовремя.");
+            LastStars = 0;
+            GameSave.RecordStars(DayNightCycle.Day, 0);
             Phase = GamePhase.MonsterComing;
             Say.Show("Солнце село… за дверью послышались шаги.", 5f);
             SpawnMonster();
@@ -98,11 +166,16 @@ namespace Beshbarmak.Cooking
             CheckOnion(onion, r);
             CheckDough(dough, r);
 
-            if (r.Count == 0)
+            LastStars = StarsFor(r.Count);
+            GameSave.RecordStars(DayNightCycle.Day, LastStars);
+
+            if (LastStars > 0)
             {
                 Phase = GamePhase.Won;
                 if (_bed != null) _bed.SetCanSleep(true);
-                Say.Show("Бешбармак удался! Монстр обнюхал тарелку и ушёл голодным.", 6f);
+                Say.Show(r.Count == 0
+                    ? "Бешбармак удался! Монстр обнюхал тарелку и схавал."
+                    : "Монстр поморщился, но съел. Можно идти спать.", 6f);
             }
             else
             {
@@ -136,22 +209,14 @@ namespace Beshbarmak.Cooking
             return null;
         }
 
+        // Правила упрощены: нарезка нигде не проверяется, у мяса — только степень готовности,
+        // у теста — пропорции и готовность.
+
         void CheckMeat(Ingredient m, List<string> r)
         {
             if (m.burnt) r.Add("Мясо пригорело — вода выкипела.");
             if (m.cook < CookingRules.MeatDone * 0.95f) r.Add("Мясо недоварено — монстр не любит сырое.");
             else if (m.cook > CookingRules.MeatOver) r.Add("Мясо переварено — его вовремя не вытащили.");
-            if (m.toughTime > CookingRules.ToughMax) r.Add("Мясо жёсткое: огонь был слишком сильным — надо было вовремя убавить.");
-            string salt = Range(m.saltConc, CookingRules.SaltMeatMin, CookingRules.SaltMeatMax,
-                "Мясо недосолено.", "Мясо пересолено.");
-            if (salt != null) r.Add(salt);
-            if (m.firstBoilWater >= 0f)
-            {
-                string w = Range(m.firstBoilWater, CookingRules.WaterMin, CookingRules.WaterMax,
-                    "Воды в кастрюле было слишком мало.", "Воды в кастрюле было слишком много.");
-                if (w != null) r.Add(w);
-            }
-            if (!m.PiecesOk) r.Add("Мясо нарезано неровно или не нарезано (куски 3.5–8.5 см).");
         }
 
         void CheckPotatoes(List<Ingredient> ps, List<string> r)
@@ -160,10 +225,6 @@ namespace Beshbarmak.Cooking
             foreach (var p in ps)
             {
                 if (p.SkinLeft > CookingRules.SkinLeftMax) { r.Add("Картофель плохо очищен — осталась кожура."); break; }
-            }
-            foreach (var p in ps)
-            {
-                if (!p.PiecesOk) { r.Add("Картофель нарезан неровно или не нарезан."); break; }
             }
             foreach (var p in ps)
             {
@@ -180,7 +241,6 @@ namespace Beshbarmak.Cooking
         void CheckOnion(Ingredient o, List<string> r)
         {
             if (o.SkinLeft > CookingRules.SkinLeftMax) r.Add("Лук плохо очищен — осталась шелуха.");
-            if (!o.PiecesOk) r.Add("Лук нарезан неровно или не нарезан (тонкие кусочки).");
             if (o.burnt) r.Add("Лук пригорел — в маленькой кастрюле выкипел бульон.");
             if (o.cook < CookingRules.OnionDone * 0.9f) r.Add("Лук недоварен.");
             else if (o.cook > CookingRules.OnionOver) r.Add("Лук переварен.");
@@ -205,12 +265,6 @@ namespace Beshbarmak.Cooking
             if (salt != null) r.Add(salt);
             if (m.oil < 0.5f) r.Add("В тесто забыли масло.");
             else if (m.oil > 1.5f) r.Add("В тесто налили слишком много масла.");
-            if (m.knead < CookingRules.KneadMin) r.Add("Тесто недомесили — оно не гладкое и не упругое.");
-            else if (m.knead > CookingRules.KneadMax) r.Add("Тесто перемесили — оно жёсткое.");
-            if (!m.rested) r.Add("Тесто не отдохнуло под крышкой.");
-            if (d.torn) r.Add("Тесто порвалось при раскатке — раскатали слишком тонко.");
-            else if (d.cutThickness > CookingRules.RollMax) r.Add("Тесто раскатано слишком толсто — оно не проварится.");
-            if (!d.PiecesOk) r.Add("Тесто нарезано неровно или слишком крупно (кусочки 3–9 см).");
             if (d.cook < CookingRules.DoughDone * 0.95f) r.Add("Тесто недоварено.");
             else if (d.cook > CookingRules.DoughOver) r.Add("Тесто переварено.");
         }

@@ -10,7 +10,7 @@ namespace Beshbarmak.Cooking
 
         public const int MaxDay = 5;
         /// Час заката по дням (1…5). 1 игровой час = SecondsPerHour реальных секунд.
-        static readonly float[] Sunsets = { 20f, 19f, 18.25f, 17.5f, 16.75f };
+        static readonly float[] Sunsets = { 20f, 19.5f, 19f, 18.5f, 18f };
         public const float StartHour = 12f;
         public const float SecondsPerHour = 90f;
 
@@ -119,6 +119,13 @@ namespace Beshbarmak.Cooking
                 if (_sky.HasProperty("_Tint"))
                     _sky.SetColor("_Tint", Color.Lerp(Color.gray, new Color(0.7f, 0.35f, 0.25f), dusk * (1f - night)));
             }
+        }
+
+        /// Отладка: перемотать игровые часы на заданный час (не дальше конца ночи).
+        public void DebugSetHour(float hour)
+        {
+            float cap = (SunsetHour + 2f - StartHour) * SecondsPerHour;
+            Elapsed = Mathf.Clamp((hour - StartHour) * SecondsPerHour, 0f, cap);
         }
 
         public static string FormatHours(float h)

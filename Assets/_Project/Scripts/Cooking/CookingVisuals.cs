@@ -86,10 +86,20 @@ namespace Beshbarmak.Cooking
             _parent = parent; _size = size; _center = center; _twoAxes = twoAxes; _cross = crossSection;
         }
 
+        public bool TwoAxes => _twoAxes;
         public bool IsCut => CutsX.Count > 0 || CutsZ.Count > 0;
         public int Count => (CutsX.Count + 1) * (_twoAxes ? CutsZ.Count + 1 : 1);
 
-        public bool AddCut(float x, float z, bool alongZ)
+        /// Нож всегда идёт «от игрока» (вдоль взгляда), поэтому режем поперёк той оси предмета, что смотрит вправо-влево.
+        /// Повернул предмет на 90° (R) — следующие разрезы пойдут перпендикулярно прежним.
+        public static bool AlongZFor(Quaternion rot, Transform cam)
+        {
+            if (cam == null) return false;
+            Vector3 r = Quaternion.Inverse(rot) * cam.right;
+            return Mathf.Abs(r.z) > Mathf.Abs(r.x);
+        }
+
+        public bool CanCut(float x, float z, bool alongZ)
         {
             if (alongZ && !_twoAxes) alongZ = false;
             var list = alongZ ? CutsZ : CutsX;
@@ -97,6 +107,25 @@ namespace Beshbarmak.Cooking
             float half = (alongZ ? _size.z : _size.x) * 0.5f;
             if (Mathf.Abs(v) > half - MinGap) return false;
             foreach (float e in list) if (Mathf.Abs(e - v) < MinGap) return false;
+            return true;
+        }
+
+        /// Линия разреза в локальных координатах предмета (по верху кусков).
+        public void LocalLine(float x, float z, bool alongZ, out Vector3 a, out Vector3 b)
+        {
+            if (alongZ && !_twoAxes) alongZ = false;
+            float top = _center.y + _size.y * 0.5f * _cross + 0.004f;
+            float hx = _size.x * 0.5f + 0.01f, hz = _size.z * 0.5f + 0.01f;
+            if (alongZ) { a = new Vector3(_center.x - hx, top, _center.z + z); b = new Vector3(_center.x + hx, top, _center.z + z); }
+            else { a = new Vector3(_center.x + x, top, _center.z - hz); b = new Vector3(_center.x + x, top, _center.z + hz); }
+        }
+
+        public bool AddCut(float x, float z, bool alongZ)
+        {
+            if (!CanCut(x, z, alongZ)) return false;
+            if (alongZ && !_twoAxes) alongZ = false;
+            var list = alongZ ? CutsZ : CutsX;
+            float v = alongZ ? z : x;
             list.Add(v);
             list.Sort();
             return true;
@@ -121,15 +150,39 @@ namespace Beshbarmak.Cooking
             }
         }
 
+        /// Сколько кусков подходят по размеру. Для двух осей кусок подходит, только если ОБЕ его стороны в диапазоне (кубик/квадрат).
+        public int CountInRange(float min, float max)
+        {
+            var ex = Edges(CutsX, _size.x * 0.5f);
+            int ok = 0;
+            if (!_twoAxes)
+            {
+                for (int i = 0; i < ex.Count - 1; i++) { float l = ex[i + 1] - ex[i]; if (l >= min && l <= max) ok++; }
+                return ok;
+            }
+            var ez = Edges(CutsZ, _size.z * 0.5f);
+            for (int i = 0; i < ex.Count - 1; i++)
+            for (int j = 0; j < ez.Count - 1; j++)
+            {
+                float lx = ex[i + 1] - ex[i], lz = ez[j + 1] - ez[j];
+                if (lx >= min && lx <= max && lz >= min && lz <= max) ok++;
+            }
+            return ok;
+        }
+
         public float FractionInRange(float min, float max)
         {
-            int n = 0, ok = 0;
-            foreach (float l in Lengths())
-            {
-                n++;
-                if (l >= min && l <= max) ok++;
-            }
-            return n == 0 ? 0f : (float)ok / n;
+            int n = Count;
+            return n == 0 ? 0f : (float)CountInRange(min, max) / n;
+        }
+
+        /// Текст для HUD: «6 кусков, подходят 4 из 6 (нужно 60%: 2.8–6.3 см)».
+        public string Summary(float min, float max)
+        {
+            int n = Count, ok = CountInRange(min, max);
+            int need = Mathf.CeilToInt(n * CookingRules.PiecesOkFraction - 0.0001f);
+            string mark = ok >= need ? "✓" : "✗";
+            return $"кусков {n}, по размеру {ok} из {n} {mark} (нужно ≥{need}; {min * 100f:0.#}–{max * 100f:0.#} см{(_twoAxes ? " с каждой стороны" : "")})";
         }
 
         public void Rebuild(Color c)

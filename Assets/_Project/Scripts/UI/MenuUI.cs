@@ -236,6 +236,7 @@ namespace Beshbarmak.UI
         void NewGame()
         {
             DayNightCycle.Day = 1;
+            GameSave.ResetProgress(DayNightCycle.MaxDay);
             GameSave.MarkStarted();
             ReloadAndPlay();
         }

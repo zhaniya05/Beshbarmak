@@ -59,7 +59,7 @@ namespace Beshbarmak.Player
         private void HandleCursor()
         {
             if (GameInput.PausePressed) SetCursorLocked(false);
-            else if (!_cursorLocked && GameInput.ClickPressed) SetCursorLocked(true);
+            else if (!_cursorLocked && GameInput.UsePressed) SetCursorLocked(true);
         }
 
         private void HandleLook()
